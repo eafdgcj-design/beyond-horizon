@@ -29,6 +29,35 @@ const BACKUP_SPOTS: [number, number][] = [
   [9, -41],
 ];
 const ROBOT_SPOT: [number, number] = [17, -33];
+const MAZE_CENTER: [number, number] = [-17, -70];
+const ICE_COLUMNS: [number, number][] = [];
+for (const cx of [-24, -17, -10]) {
+  for (const cz of [-62, -70, -78]) {
+    if (cx === -17 && cz === -70) continue;
+    ICE_COLUMNS.push([cx, cz]);
+  }
+}
+const ICE_COL_SIZE = 4.6;
+
+type BlockRect = { x0: number; x1: number; z0: number; z1: number };
+
+const ICE_BLOCKS: BlockRect[] = ICE_COLUMNS.map(([x, z]) => ({
+  x0: x - ICE_COL_SIZE / 2,
+  x1: x + ICE_COL_SIZE / 2,
+  z0: z - ICE_COL_SIZE / 2,
+  z1: z + ICE_COL_SIZE / 2,
+}));
+
+/** Blocks the walker out of the ice columns, sliding along the face it hit. */
+function clampIce(pos: THREE.Vector3, prev: THREE.Vector3) {
+  for (const b of ICE_BLOCKS) {
+    if (pos.x > b.x0 && pos.x < b.x1 && pos.z > b.z0 && pos.z < b.z1) {
+      const wasInX = prev.x > b.x0 && prev.x < b.x1;
+      if (wasInX) pos.z = prev.z;
+      else pos.x = prev.x;
+    }
+  }
+}
 
 function iceHeight(x: number, z: number) {
   return terrainHeight(x, z) * 0.8 + Math.sin(x * 0.07) * Math.cos(z * 0.05) * 1.1;
@@ -308,12 +337,54 @@ function GuardRobot({
   );
 }
 
+function IceMaze({ crystalTaken }: { crystalTaken: boolean }) {
+  const glow = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!glow.current) return;
+    glow.current.rotation.y = state.clock.elapsedTime * 1.1;
+    glow.current.position.y = iceHeight(MAZE_CENTER[0], MAZE_CENTER[1]) + 1.5 + Math.sin(state.clock.elapsedTime * 2) * 0.18;
+  });
+  return (
+    <group>
+      {ICE_COLUMNS.map(([x, z], i) => {
+        const base = iceHeight(x, z);
+        return (
+          <group key={i} position={[x, base, z]}>
+            <mesh position={[0, 3.2, 0]} castShadow>
+              <boxGeometry args={[ICE_COL_SIZE, 7, ICE_COL_SIZE]} />
+              <meshStandardMaterial color="#8fd3e8" roughness={0.25} metalness={0.15} transparent opacity={0.92} />
+            </mesh>
+            <mesh position={[0, 7.1, 0]}>
+              <boxGeometry args={[ICE_COL_SIZE + 0.5, 0.4, ICE_COL_SIZE + 0.5]} />
+              <meshStandardMaterial color="#cfeaf5" roughness={0.2} metalness={0.1} />
+            </mesh>
+            <pointLight color="#8fe6ff" intensity={2.4} distance={16} position={[0, 2.2, 0]} />
+          </group>
+        );
+      })}
+      {/* cave roof over the maze so it reads as a cave, not a pillar field */}
+      <mesh position={[MAZE_CENTER[0], iceHeight(MAZE_CENTER[0], MAZE_CENTER[1]) + 8.2, MAZE_CENTER[1]]} rotation={[Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[30, 30]} />
+        <meshStandardMaterial color="#5f9fb8" roughness={0.4} metalness={0.1} transparent opacity={0.55} side={THREE.DoubleSide} />
+      </mesh>
+      {!crystalTaken && (
+        <mesh ref={glow} position={[MAZE_CENTER[0], iceHeight(MAZE_CENTER[0], MAZE_CENTER[1]) + 1.5, MAZE_CENTER[1]]}>
+          <octahedronGeometry args={[0.95, 0]} />
+          <meshStandardMaterial color="#c9f6ff" emissive="#5ee7ff" emissiveIntensity={2.8} />
+        </mesh>
+      )}
+      {!crystalTaken && <pointLight color="#5ee7ff" intensity={9} distance={26} position={[MAZE_CENTER[0], iceHeight(MAZE_CENTER[0], MAZE_CENTER[1]) + 2, MAZE_CENTER[1]]} />}
+    </group>
+  );
+}
+
 export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
   const [nodes, setNodes] = useState<boolean[]>([false, false, false]);
   const [generatorOn, setGeneratorOn] = useState(false);
   const [backups, setBackups] = useState<boolean[]>([false, false]);
   const [signalIdx, setSignalIdx] = useState(0);
   const [coreTaken, setCoreTaken] = useState(false);
+  const [crystalTaken, setCrystalTaken] = useState(false);
   const [done, setDone] = useState(false);
   const playerApi = useRef<{
     position: THREE.Vector3;
@@ -327,6 +398,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
     generator: false,
     backups: [false, false],
     signal: 0,
+    crystal: false,
     core: false,
     done: false,
   });
@@ -348,6 +420,10 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
   );
   const backupPositions = useMemo(
     () => BACKUP_SPOTS.map(([x, z]) => new THREE.Vector3(x, iceHeight(x, z), z)),
+    []
+  );
+  const crystalPos = useMemo(
+    () => new THREE.Vector3(MAZE_CENTER[0], iceHeight(MAZE_CENTER[0], MAZE_CENTER[1]), MAZE_CENTER[1]),
     []
   );
   const robotPos = useMemo(
@@ -425,6 +501,9 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
         if (on < 2) {
           objective = 'شغّل المولّدات الاحتياطية — ' + on + ' من 2';
           hint = 'المولّدان على طرفي الحقل — خُد بالك من العاصفة ومن الوقود';
+        } else if (!m.crystal) {
+          objective = 'ادخل متاهة الكهوف الجليدية وخُد بلورة الطاقة';
+          hint = 'المتاهة غرب الحقل — أعمدة جليد سدّت الممرات، البلورة بتلمع في النص';
         } else if (!m.core) {
           objective = 'خُد قلب الطاقة من الروبوت المعطّل';
           hint = 'الروبوت بيحرس القلب — خُده واهرب بسرعة، هيصحى ويطاردك';
@@ -435,7 +514,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       }
     }
     if (stormOn.current) hint = 'عاصفة جليدية — الرؤية شبه معدومة والأكسجين بينفد أسرع';
-    setHud({ objective, hint, gravity: 0.8 });
+    setHud({ objective, hint, gravity: 0.8, sticky: true });
   });
 
   const finish = () => {
@@ -508,7 +587,21 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
           },
         });
       });
-      if (!coreTaken) {
+      if (backups.every(Boolean) && !crystalTaken) {
+        list.push({
+          position: crystalPos,
+          label: 'خذ بلورة الطاقة',
+          radius: 3.6,
+          onInteract: () => {
+            mirror.current.crystal = true;
+            setCrystalTaken(true);
+            audio.chime();
+            addCredits(40);
+            pushToast('+40', 'reward');
+          },
+        });
+      }
+      if (crystalTaken && !coreTaken) {
         list.push({
           position: new THREE.Vector3(robotPos.x, robotPos.y, robotPos.z - 2.2),
           label: 'خذ قلب الطاقة',
@@ -533,7 +626,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       });
     }
     return list;
-  }, [allNodes, backups, backupPositions, consolePos, coreTaken, done, generatorOn, generatorPos, nodePositions, nodes, robotPos, stationPos]);
+  }, [allNodes, backups, backupPositions, consolePos, coreTaken, crystalPos, crystalTaken, done, generatorOn, generatorPos, nodePositions, nodes, robotPos, stationPos]);
 
   return (
     <>
@@ -564,6 +657,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       {backupPositions.map((p, i) => (
         <Generator key={'b' + i} position={p} on={backups[i]} />
       ))}
+      <IceMaze crystalTaken={crystalTaken} />
       <GuardRobot active={coreTaken} playerPosition={playerPosRef.current} onHit={(d) => playerApi.current?.damage(d)} />
       {!coreTaken && (
         <mesh position={[robotPos.x, robotPos.y + 1.3, robotPos.z - 2.2]}>
@@ -575,6 +669,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
         gravity={0.8}
         vacuum
         spawn={[0, 0, 16]}
+        clampXZ={clampIce}
         interactables={interactables}
         onReady={(api) => {
           playerApi.current = api;
