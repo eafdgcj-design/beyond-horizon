@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Player, type Interactable } from '../components/Player';
 import { Rover, type RoverHandle } from '../components/Rover';
+import { Landmarks } from '../components/Landmarks';
 import { Pickups, PICKUP_LABEL, type PickupSpot } from '../components/Pickups';
 import { SkyDome } from '../components/SkyDome';
 import { Effects } from './Effects';
 import { setHud, type Quality } from '../game/state';
 import { addCollider } from '../systems/colliders';
 import { addCredits } from '../game/progression';
+import { SURFACE_QUEST, questStep, questText, type QuestKind, type QuestState } from '../game/quest';
 import { pushToast } from '../game/toast';
 import { audio } from '../systems/audio';
 import { consumeInteract } from '../systems/input';
@@ -127,98 +129,6 @@ function Terrain({ floor, world }: { floor: (x: number, z: number) => number; wo
     <mesh geometry={geo} receiveShadow>
       <meshStandardMaterial vertexColors roughness={0.95} metalness={0.05} flatShading />
     </mesh>
-  );
-}
-
-function Rock({
-  x,
-  z,
-  y,
-  scale,
-  color,
-  tall,
-}: {
-  x: number;
-  z: number;
-  y: number;
-  scale: number;
-  color: string;
-  tall: boolean;
-}) {
-  const ref = useRef<THREE.Mesh>(null);
-  useEffect(() => {
-    if (ref.current && scale > 2.2) addCollider(ref.current);
-  }, [scale]);
-  return (
-    <mesh ref={ref} position={[x, y + (tall ? scale * 1.6 : scale * 0.5), z]} castShadow receiveShadow>
-      {tall ? (
-        <coneGeometry args={[scale * 0.72, scale * 4.2, 6]} />
-      ) : (
-        <dodecahedronGeometry args={[scale, 0]} />
-      )}
-      <meshStandardMaterial color={color} roughness={0.9} flatShading />
-    </mesh>
-  );
-}
-
-/** Landmarks: spires, a rock arch, a crashed hulk. Nothing is an empty plaza. */
-function Landmarks({ floor, world }: { floor: (x: number, z: number) => number; world: SurfaceWorld }) {
-  const items = useMemo(() => {
-    const r = rng(world.seed);
-    const out: { x: number; z: number; y: number; scale: number; tall: boolean }[] = [];
-    for (let i = 0; i < 96; i += 1) {
-      const ang = r() * Math.PI * 2;
-      const dist = 14 + r() * (world.size * 0.4);
-      const x = Math.cos(ang) * dist;
-      const z = Math.sin(ang) * dist;
-      out.push({ x, z, y: floor(x, z), scale: 0.6 + r() * 3.2, tall: r() > 0.68 });
-    }
-    return out;
-  }, [floor, world.seed, world.size]);
-
-  const hulk = useMemo(() => {
-    const x = -110;
-    const z = -120;
-    return { x, z, y: floor(x, z) };
-  }, [floor]);
-
-  return (
-    <group>
-      {items.map((it, i) => (
-        <Rock key={i} {...it} color={i % 3 === 0 ? world.ground2 : world.ground} />
-      ))}
-      {/* crashed hull to explore */}
-      <group position={[hulk.x, hulk.y, hulk.z]} rotation={[0.12, 0.7, 0.34]}>
-        <mesh position={[0, 2.2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[13, 4.2, 5]} />
-          <meshStandardMaterial color="#5c6674" roughness={0.7} metalness={0.45} />
-        </mesh>
-        <mesh position={[6.4, 1.4, 0]} rotation={[0, 0, -0.5]} castShadow>
-          <boxGeometry args={[5, 2.6, 4]} />
-          <meshStandardMaterial color="#39424e" roughness={0.8} metalness={0.3} />
-        </mesh>
-        <mesh position={[-2, 5.1, 0]} castShadow>
-          <cylinderGeometry args={[0.5, 0.5, 7, 8]} />
-          <meshStandardMaterial color="#8892a0" metalness={0.6} roughness={0.5} />
-        </mesh>
-        <pointLight position={[0, 3.4, 0]} color="#ff8a4c" intensity={6} distance={26} />
-      </group>
-      {/* rock arch gateway */}
-      <group position={[70, floor(70, 60), 60]}>
-        <mesh position={[-7, 7, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[2.6, 4, 15, 7]} />
-          <meshStandardMaterial color={world.ground} flatShading roughness={0.95} />
-        </mesh>
-        <mesh position={[7, 7, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[2.6, 4, 15, 7]} />
-          <meshStandardMaterial color={world.ground} flatShading roughness={0.95} />
-        </mesh>
-        <mesh position={[0, 15.4, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[2.4, 2.4, 16, 7]} />
-          <meshStandardMaterial color={world.ground2} flatShading roughness={0.95} />
-        </mesh>
-      </group>
-    </group>
   );
 }
 
@@ -373,6 +283,11 @@ export function SurfaceScene({
   } | null>(null);
   const [beaconDone, setBeaconDone] = useState(false);
   const [scrap, setScrap] = useState(0);
+  const [quest, setQuest] = useState<QuestState>({ index: 0, drove: 0, scrap: 0 });
+  const questRef = useRef<QuestState>(quest);
+  questRef.current = quest;
+  const droveRef = useRef(0);
+  const scrapRef = useRef(0);
   const [driving, setDriving] = useState(false);
   const [mountKey, setMountKey] = useState(0);
   const [spawnAt, setSpawnAt] = useState<[number, number, number]>([0, 0, 4]);
@@ -409,6 +324,22 @@ export function SurfaceScene({
     out.push({ kind: 'repair', x: -110 + 4, z: -120 + 6, y: floor(-106, -114) });
     return out;
   }, [floor, world.seed]);
+
+  /** Advances the objective chain when the current step's action is done. */
+  const tryAdvance = (kind: QuestKind) => {
+    const step = questStep(questRef.current);
+    if (!step || step.kind !== kind) return;
+    const next: QuestState = { ...questRef.current, index: questRef.current.index + 1 };
+    questRef.current = next;
+    setQuest(next);
+    audio.chime();
+    if (next.index >= SURFACE_QUEST.length) {
+      addCredits(80);
+      pushToast('خلصت سلسلة البداية +80', 'reward');
+    } else {
+      pushToast('تمام ✓', 'reward');
+    }
+  };
 
   useEffect(() => {
     audio.init();
@@ -457,6 +388,7 @@ export function SurfaceScene({
           addCredits(40);
           audio.chime();
           pushToast('المنارة اشتغلت +40', 'reward');
+          tryAdvance('beacon');
         },
       });
     }
@@ -479,11 +411,20 @@ export function SurfaceScene({
         audio.chime();
         return;
       }
+      droveRef.current += Math.abs(roverSpeed.current) * delta;
       hudTimer.current += delta;
       if (hudTimer.current >= 0.12) {
         hudTimer.current = 0;
+        const step = questStep(questRef.current);
+        if (step?.kind === 'drive') {
+          const withDrive = { ...questRef.current, drove: droveRef.current };
+          questRef.current = withDrive;
+          setQuest(withDrive);
+          if (droveRef.current >= step.target) tryAdvance('drive');
+        }
+        const shown = questStep(questRef.current);
         setHud({
-          objective: 'سوق المركبة واستكشف — ارجع للمركبة الأم في أي وقت',
+          objective: shown ? questText(shown, questRef.current) : 'استكشف بحرية — ارجع للمركبة الأم في أي وقت',
           hint: 'سرعة ' + Math.abs(roverSpeed.current).toFixed(0) + ' م/ث · جويستيك للقيادة · تفاعل = انزل',
           prompt: null,
           gravity: world.gravity,
@@ -516,11 +457,14 @@ export function SurfaceScene({
     hudTimer.current = 0;
 
     const toBeacon = Math.round(playerPos.distanceTo(beaconPos));
-    const objective = !beaconDone
-      ? 'فعّل منارة المسح — ' + toBeacon + ' م'
-      : scrap < 4
-        ? 'اجمع خردة من السطح (' + scrap + '/4) وارجع للمركبة الأم'
-        : 'ارجع للمركبة الأم واقلع';
+    const step = questStep(questRef.current);
+    const toRover = playerPos.distanceTo(roverPos);
+    if (step?.kind === 'reachRover' && toRover < step.target) tryAdvance('reachRover');
+    if (step?.kind === 'returnShip' && gap < 11) tryAdvance('returnShip');
+    const shownStep = questStep(questRef.current);
+    const objective = shownStep
+      ? questText(shownStep, questRef.current, { distance: shownStep.kind === 'reachRover' ? toRover : undefined })
+      : 'استكشف بحرية — ارجع للمركبة الأم واقلع متى شئت';
     setHud({
       objective,
       hint: nearShip.current ? 'اضغط زر تفاعل للصعود والتحم بالمركبة الأم' : 'المركبة الأم هي مركزك: إصلاح وشحن ووجهة جديدة',
@@ -550,7 +494,7 @@ export function SurfaceScene({
       <SkyDome top={world.sky[0]} bottom={world.sky[1]} radius={1500} />
       <Sun target={playerPos} color={world.id === 4 ? '#ffd9a8' : '#fff4e2'} />
       <Terrain floor={floor} world={world} />
-      <Landmarks floor={floor} world={world} />
+      <Landmarks world={world} floor={floor} />
       <Lander y={shipPos.y} accent={world.accent} near={nearShip.current} />
       <Beacon position={beaconPos} done={beaconDone} />
       <Pickups
@@ -569,7 +513,15 @@ export function SurfaceScene({
             pushToast('+' + PICKUP_LABEL.repair, 'reward');
           } else {
             addCredits(10);
-            setScrap((s) => s + 1);
+            scrapRef.current += 1;
+            setScrap(scrapRef.current);
+            if (questStep(questRef.current)?.kind === 'collect') {
+              const next = { ...questRef.current, scrap: scrapRef.current };
+              questRef.current = next;
+              setQuest(next);
+              const target = questStep(next)?.target ?? 3;
+              if (scrapRef.current >= target) tryAdvance('collect');
+            }
             pushToast('خردة +10', 'reward');
           }
           audio.chime();
