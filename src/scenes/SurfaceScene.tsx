@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Player, type Interactable } from '../components/Player';
+import { Rover, type RoverHandle } from '../components/Rover';
 import { Pickups, PICKUP_LABEL, type PickupSpot } from '../components/Pickups';
 import { SkyDome } from '../components/SkyDome';
 import { Effects } from './Effects';
@@ -10,6 +11,7 @@ import { addCollider } from '../systems/colliders';
 import { addCredits } from '../game/progression';
 import { pushToast } from '../game/toast';
 import { audio } from '../systems/audio';
+import { consumeInteract } from '../systems/input';
 
 export interface SurfaceWorld {
   id: number;
@@ -371,11 +373,18 @@ export function SurfaceScene({
   } | null>(null);
   const [beaconDone, setBeaconDone] = useState(false);
   const [scrap, setScrap] = useState(0);
+  const [driving, setDriving] = useState(false);
+  const [mountKey, setMountKey] = useState(0);
+  const [spawnAt, setSpawnAt] = useState<[number, number, number]>([0, 0, 4]);
+  const rover = useRef<RoverHandle | null>(null);
+  const roverSpeed = useRef(0);
+  const drivingRef = useRef(false);
   const nearShip = useRef(false);
   const hudTimer = useRef(0);
 
   const beaconPos = useMemo(() => new THREE.Vector3(150, floor(150, -170), -170), [floor]);
   const shipPos = useMemo(() => new THREE.Vector3(0, floor(0, -8), -8), [floor]);
+  const roverPos = useMemo(() => new THREE.Vector3(9, floor(9, 3), 3), [floor]);
 
   const spots = useMemo<PickupSpot[]>(() => {
     const r = rng(world.seed + 5.5);
@@ -417,6 +426,7 @@ export function SurfaceScene({
   }, [camera, world.gravity]);
 
   const interactables = useMemo<Interactable[]>(() => {
+    if (driving) return [];
     const list: Interactable[] = [
       {
         position: shipPos,
@@ -425,6 +435,15 @@ export function SurfaceScene({
         onInteract: () => {
           audio.chime();
           onBoard({ scrap, beacon: beaconDone });
+        },
+      },
+      {
+        position: roverPos,
+        label: 'اركب المركبة',
+        radius: 5,
+        onInteract: () => {
+          audio.chime();
+          setDriving(true);
         },
       },
     ];
@@ -442,10 +461,54 @@ export function SurfaceScene({
       });
     }
     return list;
-  }, [beaconDone, beaconPos, shipPos, scrap, onBoard]);
+  }, [beaconDone, beaconPos, shipPos, scrap, onBoard, driving, roverPos]);
 
   useFrame((_, delta) => {
     if (api.current) playerPos.copy(api.current.position);
+    drivingRef.current = driving;
+    if (driving) {
+      if (rover.current) {
+        playerPos.copy(rover.current.position);
+        roverSpeed.current = rover.current.speed;
+      }
+      if (consumeInteract()) {
+        const p = rover.current?.position;
+        setSpawnAt([(p?.x ?? 0) + 2.4, 0, (p?.z ?? 0) + 2.4]);
+        setMountKey((k) => k + 1);
+        setDriving(false);
+        audio.chime();
+        return;
+      }
+      hudTimer.current += delta;
+      if (hudTimer.current >= 0.12) {
+        hudTimer.current = 0;
+        setHud({
+          objective: 'سوق المركبة واستكشف — ارجع للمركبة الأم في أي وقت',
+          hint: 'سرعة ' + Math.abs(roverSpeed.current).toFixed(0) + ' م/ث · جويستيك للقيادة · تفاعل = انزل',
+          prompt: null,
+          gravity: world.gravity,
+          sticky: true,
+        });
+        (window as unknown as Record<string, unknown>).__bhSurface = {
+          world: world.id,
+          x: +playerPos.x.toFixed(1),
+          z: +playerPos.z.toFixed(1),
+          toShip: +playerPos.distanceTo(shipPos).toFixed(1),
+          toBeacon: Math.round(playerPos.distanceTo(beaconPos)),
+          beaconDone,
+          scrap,
+          driving: true,
+          rover: rover.current
+            ? {
+                x: +rover.current.position.x.toFixed(1),
+                z: +rover.current.position.z.toFixed(1),
+                speed: +rover.current.speed.toFixed(1),
+              }
+            : null,
+        };
+      }
+      return;
+    }
     const gap = playerPos.distanceTo(shipPos);
     nearShip.current = gap < 11;
     hudTimer.current += delta;
@@ -473,6 +536,10 @@ export function SurfaceScene({
       toBeacon,
       beaconDone,
       scrap,
+      driving,
+      rover: rover.current
+        ? { x: +rover.current.position.x.toFixed(1), z: +rover.current.position.z.toFixed(1), speed: +rover.current.speed.toFixed(1) }
+        : null,
     };
   });
 
@@ -508,10 +575,20 @@ export function SurfaceScene({
           audio.chime();
         }}
       />
+      <Rover
+        spawn={[roverPos.x, roverPos.y, roverPos.z]}
+        floor={floor}
+        mounted={driving}
+        onUpdate={(state) => {
+          rover.current = state;
+        }}
+      />
+      {!driving && (
       <Player
+        key={mountKey}
         gravity={world.gravity}
         vacuum={world.vacuum}
-        spawn={[0, 0, 4]}
+        spawn={spawnAt}
         floor={floor}
         clampXZ={(p) => {
           const lim = world.size / 2 - 12;
@@ -526,6 +603,7 @@ export function SurfaceScene({
           };
         }}
       />
+      )}
       <Effects quality={quality} />
     </>
   );
