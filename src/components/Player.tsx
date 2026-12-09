@@ -42,6 +42,9 @@ interface PlayerProps {
     teleport: (x: number, z: number) => void;
     refill: () => void;
     drainOxygen: (amount: number) => void;
+    refillOxygen: () => void;
+    refillFuel: () => void;
+    heal: (amount: number) => void;
   }) => void;
 }
 
@@ -120,6 +123,15 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       },
       drainOxygen: (amount: number) => {
         oxygen.current = Math.max(0, oxygen.current - amount);
+      },
+      refillOxygen: () => {
+        oxygen.current = stats.current.maxOxygen;
+      },
+      refillFuel: () => {
+        fuel.current = stats.current.maxFuel;
+      },
+      heal: (amount: number) => {
+        health.current = Math.min(stats.current.maxHealth, health.current + amount);
       },
       teleport: (x: number, z: number) => {
         pos.set(x, floorAt(x, z) + 0.1, z);

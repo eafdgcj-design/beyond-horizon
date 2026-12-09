@@ -12,6 +12,7 @@ import { addCollider, clearColliders } from '../systems/colliders';
 import { audio } from '../systems/audio';
 import { addCredits } from '../game/progression';
 import { pushToast } from '../game/toast';
+import { Pickups, type PickupKind, PICKUP_LABEL } from '../components/Pickups';
 
 const WATER_LEVEL = 0.6;
 
@@ -178,6 +179,20 @@ const PYLON_TONES = ['#ff6a5a', '#4dd6ff', '#5dffa1'];
 const PYLON_NAMES = ['الأحمر', 'الأزرق', 'الأخضر'];
 const PYLON_ORDER = [1, 2, 0];
 const CAPSULE_SPOT: [number, number] = [26, -20];
+const PICKUP_SPOTS: { kind: PickupKind; x: number; z: number }[] = [
+  { kind: 'oxygen', x: 6, z: 6 },
+  { kind: 'fuel', x: -8, z: -6 },
+  { kind: 'scrap', x: 14, z: -10 },
+  { kind: 'scrap', x: -18, z: 4 },
+  { kind: 'repair', x: 4, z: -18 },
+  { kind: 'oxygen', x: -22, z: -22 },
+  { kind: 'scrap', x: 22, z: 12 },
+  { kind: 'fuel', x: -6, z: 18 },
+  { kind: 'repair', x: 30, z: -30 },
+  { kind: 'scrap', x: -30, z: -8 },
+  { kind: 'oxygen', x: 16, z: 24 },
+  { kind: 'scrap', x: -12, z: -34 },
+];
 
 function Pylon({
   position,
@@ -399,7 +414,14 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
   const waveTimer = useRef(0);
   const waveActive = useRef(true);
   const waveHit = useRef(false);
-  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void; refill?: () => void } | null>(null);
+  const playerApi = useRef<{
+    position: THREE.Vector3;
+    damage: (n: number) => void;
+    refill?: () => void;
+    refillOxygen?: () => void;
+    refillFuel?: () => void;
+    heal?: (amount: number) => void;
+  } | null>(null);
   const hudTimer = useRef(0);
   const lastHint = useRef('');
   const playerPosRef = useRef(new THREE.Vector3());
@@ -633,6 +655,27 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       <BlackBox position={blackBoxPosition} taken={boxFound} />
       <Lander position={vehiclePosition} />
       {!capsuleSaved && <Capsule position={capsulePosition} saved={capsuleSaved} />}
+      <Pickups
+        spots={PICKUP_SPOTS}
+        playerPosition={playerPosRef.current}
+        height={(x, z) => terrainHeight(x, z)}
+        onCollect={(kind) => {
+          if (kind === 'oxygen') {
+            playerApi.current?.refillOxygen?.();
+            pushToast('+' + PICKUP_LABEL.oxygen, 'reward');
+          } else if (kind === 'fuel') {
+            playerApi.current?.refillFuel?.();
+            pushToast('+' + PICKUP_LABEL.fuel, 'reward');
+          } else if (kind === 'repair') {
+            playerApi.current?.heal?.(25);
+            pushToast('+' + PICKUP_LABEL.repair, 'reward');
+          } else {
+            addCredits(10);
+            pushToast('خردة +10', 'reward');
+          }
+          audio.chime();
+        }}
+      />
       <Submarine active={allLit && !done} playerPosition={playerPosRef.current} onHit={(d) => playerApi.current?.damage(d)} />
       {pylonPositions.map((p, i) => (
         <Pylon

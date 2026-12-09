@@ -13,6 +13,7 @@ import { consumeInteract } from '../systems/input';
 import { audio } from '../systems/audio';
 import { addCredits } from '../game/progression';
 import { pushToast } from '../game/toast';
+import { Pickups, type PickupKind, PICKUP_LABEL } from '../components/Pickups';
 
 const STATION_POS = new THREE.Vector3(0, 0, -140);
 const PORT_LOCAL = new THREE.Vector3(0, 0, 24);
@@ -117,6 +118,19 @@ function Stars({ count }: { count: number }) {
 
 const flatFloor = () => 0;
 
+const PICKUP_SPOTS: { kind: PickupKind; x: number; z: number }[] = [
+  { kind: 'oxygen', x: 0, z: -22 },
+  { kind: 'scrap', x: -7, z: -15 },
+  { kind: 'fuel', x: 6, z: -31 },
+  { kind: 'scrap', x: -7, z: -47 },
+  { kind: 'repair', x: 0, z: -40 },
+  { kind: 'oxygen', x: 0, z: -56 },
+  { kind: 'scrap', x: 2, z: -75 },
+  { kind: 'oxygen', x: -2, z: -92 },
+  { kind: 'fuel', x: 2, z: -110 },
+  { kind: 'scrap', x: -2, z: -118 },
+];
+
 export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
   const [phase, setPhase] = useState<Phase>('repair');
   const [repaired, setRepaired] = useState([false, false, false]);
@@ -127,7 +141,14 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
   const timer = useRef(0);
   const assist = useMemo(() => ({ target: portWorld, active: false }), [portWorld]);
   const playerPos = useMemo(() => new THREE.Vector3(0, 0, -14), []);
-  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void; refill: () => void } | null>(null);
+  const playerApi = useRef<{
+    position: THREE.Vector3;
+    damage: (n: number) => void;
+    refill: () => void;
+    refillOxygen?: () => void;
+    refillFuel?: () => void;
+    heal?: (amount: number) => void;
+  } | null>(null);
   const leakTimer = useRef(0);
   const leakTick = useRef(0);
   const repairedRef = useRef(repaired);
@@ -309,6 +330,27 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
       {onFoot ? (
         <>
           <StationInterior repaired={repaired} />
+          <Pickups
+            spots={PICKUP_SPOTS}
+            playerPosition={playerPos}
+            height={() => 0}
+            onCollect={(kind) => {
+              if (kind === 'oxygen') {
+                playerApi.current?.refillOxygen?.();
+                pushToast('+' + PICKUP_LABEL.oxygen, 'reward');
+              } else if (kind === 'fuel') {
+                playerApi.current?.refillFuel?.();
+                pushToast('+' + PICKUP_LABEL.fuel, 'reward');
+              } else if (kind === 'repair') {
+                playerApi.current?.heal?.(25);
+                pushToast('+' + PICKUP_LABEL.repair, 'reward');
+              } else {
+                addCredits(10);
+                pushToast('خردة +10', 'reward');
+              }
+              audio.chime();
+            }}
+          />
           <DebrisSpine
             active={phase === 'debris'}
             playerPosition={playerPos}

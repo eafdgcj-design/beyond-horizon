@@ -11,6 +11,7 @@ import { addCollider, clearColliders } from '../systems/colliders';
 import { audio } from '../systems/audio';
 import { addCredits } from '../game/progression';
 import { pushToast } from '../game/toast';
+import { Pickups, type PickupKind, PICKUP_LABEL } from '../components/Pickups';
 
 const STATION: [number, number] = [-6, -34];
 const NODE_SPOTS: [number, number][] = [
@@ -29,6 +30,20 @@ const BACKUP_SPOTS: [number, number][] = [
   [9, -41],
 ];
 const ROBOT_SPOT: [number, number] = [17, -33];
+const PICKUP_SPOTS: { kind: PickupKind; x: number; z: number }[] = [
+  { kind: 'oxygen', x: 6, z: 10 },
+  { kind: 'fuel', x: -12, z: 6 },
+  { kind: 'scrap', x: 14, z: -8 },
+  { kind: 'scrap', x: -18, z: -20 },
+  { kind: 'repair', x: 0, z: -30 },
+  { kind: 'oxygen', x: -24, z: -40 },
+  { kind: 'scrap', x: 12, z: -36 },
+  { kind: 'fuel', x: -2, z: -46 },
+  { kind: 'repair', x: 22, z: -22 },
+  { kind: 'scrap', x: -30, z: -12 },
+  { kind: 'oxygen', x: 2, z: -20 },
+  { kind: 'scrap', x: 26, z: -44 },
+];
 const MAZE_CENTER: [number, number] = [-17, -70];
 const ICE_COLUMNS: [number, number][] = [];
 for (const cx of [-24, -17, -10]) {
@@ -391,6 +406,9 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
     damage: (n: number) => void;
     refill?: () => void;
     drainOxygen?: (amount: number) => void;
+    refillOxygen?: () => void;
+    refillFuel?: () => void;
+    heal?: (amount: number) => void;
   } | null>(null);
   const stormOn = useRef(false);
   const mirror = useRef({
@@ -657,6 +675,27 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       {backupPositions.map((p, i) => (
         <Generator key={'b' + i} position={p} on={backups[i]} />
       ))}
+      <Pickups
+        spots={PICKUP_SPOTS}
+        playerPosition={playerPosRef.current}
+        height={(x, z) => iceHeight(x, z)}
+        onCollect={(kind) => {
+          if (kind === 'oxygen') {
+            playerApi.current?.refillOxygen?.();
+            pushToast('+' + PICKUP_LABEL.oxygen, 'reward');
+          } else if (kind === 'fuel') {
+            playerApi.current?.refillFuel?.();
+            pushToast('+' + PICKUP_LABEL.fuel, 'reward');
+          } else if (kind === 'repair') {
+            playerApi.current?.heal?.(25);
+            pushToast('+' + PICKUP_LABEL.repair, 'reward');
+          } else {
+            addCredits(10);
+            pushToast('خردة +10', 'reward');
+          }
+          audio.chime();
+        }}
+      />
       <IceMaze crystalTaken={crystalTaken} />
       <GuardRobot active={coreTaken} playerPosition={playerPosRef.current} onHit={(d) => playerApi.current?.damage(d)} />
       {!coreTaken && (
