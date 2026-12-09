@@ -1,4 +1,4 @@
-import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { useRef, Component, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MainMenu } from './ui/MainMenu';
@@ -62,6 +62,7 @@ export default function App() {
   const [completed, setCompleted] = useState(false);
   const [flightUi, setFlightUi] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
+  const shopFrom = useRef<'menu' | 'orbit'>('menu');
   const ship = useShip();
   useEffect(() => {
     const onFlight = (e: Event) => setFlightUi(Boolean((e as CustomEvent).detail));
@@ -134,11 +135,16 @@ export default function App() {
           onChapters={() => appStore.set({ screen: 'chapters' })}
           onJourney={() => appStore.set({ screen: 'orbit' })}
           onSettings={() => setSettingsOpen(true)}
-          onShop={() => appStore.set({ screen: 'shop' })}
+          onShop={() => {
+            shopFrom.current = 'menu';
+            appStore.set({ screen: 'shop' });
+          }}
         />
       )}
 
-      {screen === 'shop' && <ShopScreen onBack={() => appStore.set({ screen: 'menu' })} />}
+      {screen === 'shop' && (
+        <ShopScreen onBack={() => appStore.set({ screen: shopFrom.current === 'orbit' ? 'orbit' : 'menu' })} />
+      )}
 
       {screen === 'chapters' && (
         <ChapterSelect onSelect={(id) => startChapter(id)} onBack={() => appStore.set({ screen: 'menu' })} />
@@ -203,7 +209,16 @@ export default function App() {
           >
             المركبة الأم · وقود {Math.round(ship.fuel)}%
           </button>
-          {hubOpen && <ShipHub onClose={() => setHubOpen(false)} />}
+          {hubOpen && (
+            <ShipHub
+              onClose={() => setHubOpen(false)}
+              onShop={() => {
+                shopFrom.current = 'orbit';
+                setHubOpen(false);
+                appStore.set({ screen: 'shop' });
+              }}
+            />
+          )}
         </div>
       )}
 

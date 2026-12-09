@@ -14,7 +14,7 @@ function Bar({ value, color }: { value: number; color: string }) {
 }
 
 /** Mothership hub: status, repair, refuel, and the planning numbers for each world. */
-export function ShipHub({ onClose }: { onClose: () => void }) {
+export function ShipHub({ onClose, onShop }: { onClose: () => void; onShop: () => void }) {
   const ship = useShip();
   const { credits } = useProgression();
 
@@ -97,6 +97,14 @@ export function ShipHub({ onClose }: { onClose: () => void }) {
               شحن وقود · {REFUEL_COST}
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onShop}
+            className="mt-2 w-full rounded-xl border border-emerald-300/40 bg-emerald-300/15 py-2 text-[12px] font-black text-white active:scale-[0.99]"
+          >
+            متجر الترقيات · عندك {credits} عملة
+          </button>
 
           <div className="mt-3 text-[11px] font-black text-white/70">الوجهات · قبل ما تنزل احسب الأكسجين والوقود</div>
           <div className="mt-1.5 space-y-1.5">
