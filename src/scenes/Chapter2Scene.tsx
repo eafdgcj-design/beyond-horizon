@@ -129,7 +129,12 @@ function Terrain({ quality }: { quality: Quality }) {
   );
 }
 
-function Pylon({ position, active }: { position: THREE.Vector3; active: boolean }) {
+const PYLON_TONES = ['#ff6a5a', '#4dd6ff', '#5dffa1'];
+const PYLON_NAMES = ['الأحمر', 'الأزرق', 'الأخضر'];
+const PYLON_ORDER = [1, 2, 0];
+const CAPSULE_SPOT: [number, number] = [26, -20];
+
+function Pylon({ position, active, tone }: { position: THREE.Vector3; active: boolean; tone: string }) {
   const glow = useRef<THREE.Mesh>(null);
   useFrame((state) => {
     if (!glow.current) return;
@@ -151,13 +156,32 @@ function Pylon({ position, active }: { position: THREE.Vector3; active: boolean 
       </mesh>
       <mesh ref={glow} position={[0, 2.9, 0]}>
         <octahedronGeometry args={[0.62, 0]} />
-        <meshStandardMaterial
-          color={active ? '#7ff2ff' : '#2b4a55'}
-          emissive={active ? '#3ee0ff' : '#123842'}
-          emissiveIntensity={active ? 2.8 : 0.25}
-        />
+        <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={active ? 2.8 : 1.1} />
       </mesh>
-      <pointLight color="#3ee0ff" intensity={active ? 9 : 0.8} distance={18} position={[0, 2.9, 0]} />
+      <pointLight color={tone} intensity={active ? 9 : 3.4} distance={18} position={[0, 2.9, 0]} />
+    </group>
+  );
+}
+
+function Capsule({ position, saved }: { position: THREE.Vector3; saved: boolean }) {
+  const ring = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!ring.current) return;
+    ring.current.rotation.z = state.clock.elapsedTime * (saved ? 3 : 1.2);
+    ring.current.scale.setScalar(saved ? 1 : 1 + Math.sin(state.clock.elapsedTime * 4) * 0.06);
+  });
+  const tone = saved ? '#5dffa1' : '#ffb648';
+  return (
+    <group position={position}>
+      <mesh position={[0, 0.9, 0]} castShadow ref={(m) => { if (m) addCollider(m); }}>
+        <capsuleGeometry args={[0.9, 1.1, 8, 14]} />
+        <meshStandardMaterial color="#d8e2ec" roughness={0.35} metalness={0.6} emissive={tone} emissiveIntensity={0.25} />
+      </mesh>
+      <mesh ref={ring} position={[0, 0.9, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[1.5, 0.09, 8, 28]} />
+        <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={2.4} />
+      </mesh>
+      <pointLight color={tone} intensity={6} distance={22} position={[0, 1.6, 0]} />
     </group>
   );
 }
@@ -243,6 +267,8 @@ function Lander({ position }: { position: THREE.Vector3 }) {
 export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
   const [activePylons, setActivePylons] = useState<boolean[]>([false, false, false]);
   const [boxFound, setBoxFound] = useState(false);
+  const [capsuleSaved, setCapsuleSaved] = useState(false);
+  const [seqStep, setSeqStep] = useState(0);
   const [done, setDone] = useState(false);
   const waveZ = useRef(-120);
   const waveTimer = useRef(0);
@@ -252,13 +278,17 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
   const hudTimer = useRef(0);
   const lastHint = useRef('');
   // Mirrors of the puzzle state, so the HUD frame loop never reads a stale closure.
-  const mirror = useRef({ boxFound: false, lit: [false, false, false] });
+  const mirror = useRef({ boxFound: false, lit: [false, false, false], capsule: false, step: 0 });
 
   const pylonPositions = useMemo(
     () => PYLON_SPOTS.map(([x, z]) => new THREE.Vector3(x, terrainHeight(x, z), z)),
     []
   );
   const beaconPosition = useMemo(() => new THREE.Vector3(0, terrainHeight(0, -2), -2), []);
+  const capsulePosition = useMemo(
+    () => new THREE.Vector3(CAPSULE_SPOT[0], terrainHeight(CAPSULE_SPOT[0], CAPSULE_SPOT[1]), CAPSULE_SPOT[1]),
+    []
+  );
   const blackBoxPosition = useMemo(
     () => new THREE.Vector3(BLACK_BOX_SPOT[0], terrainHeight(BLACK_BOX_SPOT[0], BLACK_BOX_SPOT[1]), BLACK_BOX_SPOT[1]),
     []
@@ -310,11 +340,12 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       const m = mirror.current;
       const litNow = m.lit.filter(Boolean).length;
       const litAll = litNow === 3;
-      let objective = 'ابحث عن الصندوق الأسود قرب الحطام';
+      let objective = m.capsule ? 'ابحث عن الصندوق الأسود قرب الحطام' : 'أنقذ كبسولة النجاة قبل ما تجرفها الأمواج';
       let hint = 'موجات المد تجرف كل ما يلامس الماء — ابقَ على المرتفعات';
+      if (m.capsule && !m.boxFound) hint = 'الكبسولة على الجزيرة الضحلة شرق نقطة الهبوط';
       if (m.boxFound && !litAll) {
-        objective = 'أشعل أعمدة الطاقة الثلاث حول المنارة — ' + litNow + ' من 3';
-        hint = 'اضغط تفاعل عند كل عمود. الليزر يصل إلى المنارة';
+        objective = 'أشعل أعمدة الطاقة بالترتيب: ' + PYLON_NAMES[PYLON_ORDER[0]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[1]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[2]] + ' — ' + litNow + ' من 3';
+        hint = 'العمود المطلوب دلوقتي: ' + PYLON_NAMES[PYLON_ORDER[Math.min(m.step, 2)]] + ' — الترتيب الغلط يطفي كل الأعمدة';
       }
       if (litAll) {
         objective = 'عُد إلى المركبة وأقلع قبل الموجة القادمة';
@@ -350,7 +381,21 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
         pushToast('تعبئة كاملة');
       },
     });
-    if (!boxFound) {
+    if (!capsuleSaved) {
+      list.push({
+        position: capsulePosition,
+        label: 'إنقاذ رائدة الكبسولة',
+        radius: 3.6,
+        onInteract: () => {
+          mirror.current.capsule = true;
+          setCapsuleSaved(true);
+          audio.chime();
+          addCredits(40);
+          pushToast('+40', 'reward');
+        },
+      });
+    }
+    if (capsuleSaved && !boxFound) {
       list.push({
         position: blackBoxPosition,
         label: 'فحص الصندوق الأسود',
@@ -372,6 +417,18 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
           radius: 3.6,
           onInteract: () => {
             if (mirror.current.lit[i]) return;
+            const wanted = PYLON_ORDER[mirror.current.step];
+            if (i !== wanted) {
+              mirror.current.step = 0;
+              mirror.current.lit = [false, false, false];
+              setSeqStep(0);
+              setActivePylons([false, false, false]);
+              audio.rumble();
+              pushToast('ترتيب غلط', 'danger');
+              return;
+            }
+            mirror.current.step += 1;
+            setSeqStep(mirror.current.step);
             mirror.current.lit = mirror.current.lit.map((v, idx) => (idx === i ? true : v));
             setActivePylons((prev) => {
               if (prev[i]) return prev;
@@ -379,7 +436,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
               next[i] = true;
               audio.lock();
               addCredits(15);
-              pushToast('+15');
+              pushToast('+15', 'reward');
               return next;
             });
           },
@@ -395,7 +452,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       });
     }
     return list;
-  }, [activePylons, allLit, blackBoxPosition, boxFound, pylonPositions, vehiclePosition, done]);
+  }, [activePylons, allLit, blackBoxPosition, boxFound, capsuleSaved, capsulePosition, pylonPositions, vehiclePosition, done]);
 
   return (
     <>
@@ -420,8 +477,9 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       <Beacon position={beaconPosition} lit={allLit} />
       <BlackBox position={blackBoxPosition} taken={boxFound} />
       <Lander position={vehiclePosition} />
+      {!capsuleSaved && <Capsule position={capsulePosition} saved={capsuleSaved} />}
       {pylonPositions.map((p, i) => (
-        <Pylon key={i} position={p} active={activePylons[i]} />
+        <Pylon key={i} position={p} active={activePylons[i]} tone={PYLON_TONES[i]} />
       ))}
       {activePylons.map((on, i) =>
         on ? (
