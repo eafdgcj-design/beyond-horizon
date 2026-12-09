@@ -163,6 +163,61 @@ function Pylon({ position, active, tone }: { position: THREE.Vector3; active: bo
   );
 }
 
+function Submarine({
+  active,
+  playerPosition,
+  onHit,
+}: {
+  active: boolean;
+  playerPosition: THREE.Vector3;
+  onHit: (damage: number) => void;
+}) {
+  const body = useRef<THREE.Group>(null);
+  const cool = useRef(0);
+  const pos = useRef(new THREE.Vector3(40, 0, 40));
+  const first = useRef(true);
+  useFrame((state, dt) => {
+    if (!body.current) return;
+    body.current.visible = active;
+    if (!active) return;
+    cool.current = Math.max(0, cool.current - dt);
+    if (first.current) {
+      first.current = false;
+      pos.current.set(playerPosition.x + 45, 0, playerPosition.z + 45);
+    }
+    const dir = new THREE.Vector3(playerPosition.x - pos.current.x, 0, playerPosition.z - pos.current.z);
+    const dist = dir.length();
+    if (dist > 0.01) dir.multiplyScalar(1 / dist);
+    pos.current.addScaledVector(dir, 5.2 * dt);
+    pos.current.y = terrainHeight(pos.current.x, pos.current.z) + 0.55;
+    body.current.position.copy(pos.current);
+    body.current.rotation.y = Math.atan2(dir.x, dir.z);
+    body.current.position.y += Math.sin(state.clock.elapsedTime * 3) * 0.08;
+    if (cool.current <= 0 && dist < 5.2) {
+      cool.current = 2;
+      onHit(14);
+      pushToast('الغواصة ضربتك', 'danger');
+    }
+  });
+  return (
+    <group ref={body} visible={false}>
+      <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+        <capsuleGeometry args={[1.1, 6.5, 8, 16]} />
+        <meshStandardMaterial color="#3a4650" roughness={0.4} metalness={0.8} />
+      </mesh>
+      <mesh position={[0, 1.5, 0]}>
+        <boxGeometry args={[1.2, 1.4, 1.8]} />
+        <meshStandardMaterial color="#2c363f" roughness={0.5} metalness={0.7} />
+      </mesh>
+      <mesh position={[0, 2.3, 0]}>
+        <sphereGeometry args={[0.28, 10, 8]} />
+        <meshStandardMaterial color="#ff5a4d" emissive="#ff5a4d" emissiveIntensity={3} />
+      </mesh>
+      <pointLight color="#ff5a4d" intensity={7} distance={26} position={[0, 2.3, 0]} />
+    </group>
+  );
+}
+
 function Capsule({ position, saved }: { position: THREE.Vector3; saved: boolean }) {
   const ring = useRef<THREE.Mesh>(null);
   useFrame((state) => {
@@ -277,6 +332,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
   const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void; refill?: () => void } | null>(null);
   const hudTimer = useRef(0);
   const lastHint = useRef('');
+  const playerPosRef = useRef(new THREE.Vector3());
   // Mirrors of the puzzle state, so the HUD frame loop never reads a stale closure.
   const mirror = useRef({ boxFound: false, lit: [false, false, false], capsule: false, step: 0 });
 
@@ -319,6 +375,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
     if (waveActive.current) {
       waveZ.current += 34 * dt;
       const p = playerApi.current?.position;
+      if (p) playerPosRef.current.copy(p);
       if (p && !waveHit.current && Math.abs(waveZ.current - p.z) < 3.4) {
         waveHit.current = true;
         if (p.y < WATER_LEVEL + 1.8) {
@@ -336,6 +393,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
     if (hudTimer.current > 0.25) {
       hudTimer.current = 0;
       const p = playerApi.current?.position;
+      if (p) playerPosRef.current.copy(p);
       const incoming = waveActive.current && p ? waveZ.current < p.z && p.z - waveZ.current < 55 : false;
       const m = mirror.current;
       const litNow = m.lit.filter(Boolean).length;
@@ -348,8 +406,8 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
         hint = 'العمود المطلوب دلوقتي: ' + PYLON_NAMES[PYLON_ORDER[Math.min(m.step, 2)]] + ' — الترتيب الغلط يطفي كل الأعمدة';
       }
       if (litAll) {
-        objective = 'عُد إلى المركبة وأقلع قبل الموجة القادمة';
-        hint = 'اضغط تفاعل عند المركبة';
+        objective = 'اهرب إلى المركبة — الغواصة الآلية بتطاردك';
+        hint = 'ماتقفش في مكان: الغواصة بتتبعك، والدفع النفاث بيساعدك تهرب';
       }
       if (incoming) {
         hint = 'موجة مدّ قادمة — اضغط الدفع النفاث لتقفز فوقها';
@@ -478,6 +536,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       <BlackBox position={blackBoxPosition} taken={boxFound} />
       <Lander position={vehiclePosition} />
       {!capsuleSaved && <Capsule position={capsulePosition} saved={capsuleSaved} />}
+      <Submarine active={allLit && !done} playerPosition={playerPosRef.current} onHit={(d) => playerApi.current?.damage(d)} />
       {pylonPositions.map((p, i) => (
         <Pylon key={i} position={p} active={activePylons[i]} tone={PYLON_TONES[i]} />
       ))}
