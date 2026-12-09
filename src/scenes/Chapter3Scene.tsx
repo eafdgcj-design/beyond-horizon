@@ -424,7 +424,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
         const on = m.backups.filter(Boolean).length;
         if (on < 2) {
           objective = 'شغّل المولّدات الاحتياطية — ' + on + ' من 2';
-          hint = 'المولّدان على طرفي الحقل، وراهم متاهة الكهوف الجليدية';
+          hint = 'المولّدان على طرفي الحقل — خُد بالك من العاصفة ومن الوقود';
         } else if (!m.core) {
           objective = 'خُد قلب الطاقة من الروبوت المعطّل';
           hint = 'الروبوت بيحرس القلب — خُده واهرب بسرعة، هيصحى ويطاردك';
