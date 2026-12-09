@@ -300,6 +300,8 @@ export function SurfaceScene({
   const beaconPos = useMemo(() => new THREE.Vector3(150, floor(150, -170), -170), [floor]);
   const shipPos = useMemo(() => new THREE.Vector3(0, floor(0, -8), -8), [floor]);
   const roverPos = useMemo(() => new THREE.Vector3(9, floor(9, 3), 3), [floor]);
+  // Live anchor: the mount prompt has to follow the rover wherever it is parked.
+  const roverAnchor = useMemo(() => new THREE.Vector3(9, floor(9, 3), 3), [floor]);
 
   const spots = useMemo<PickupSpot[]>(() => {
     const r = rng(world.seed + 5.5);
@@ -369,9 +371,9 @@ export function SurfaceScene({
         },
       },
       {
-        position: roverPos,
+        position: roverAnchor,
         label: 'اركب المركبة',
-        radius: 5,
+        radius: 6,
         onInteract: () => {
           audio.chime();
           setDriving(true);
@@ -393,11 +395,12 @@ export function SurfaceScene({
       });
     }
     return list;
-  }, [beaconDone, beaconPos, shipPos, scrap, onBoard, driving, roverPos]);
+  }, [beaconDone, beaconPos, shipPos, scrap, onBoard, driving, roverAnchor]);
 
   useFrame((_, delta) => {
     if (api.current) playerPos.copy(api.current.position);
     drivingRef.current = driving;
+    if (rover.current) roverAnchor.copy(rover.current.position);
     if (driving) {
       if (rover.current) {
         playerPos.copy(rover.current.position);
@@ -458,7 +461,7 @@ export function SurfaceScene({
 
     const toBeacon = Math.round(playerPos.distanceTo(beaconPos));
     const step = questStep(questRef.current);
-    const toRover = playerPos.distanceTo(roverPos);
+    const toRover = playerPos.distanceTo(roverAnchor);
     if (step?.kind === 'reachRover' && toRover < step.target) tryAdvance('reachRover');
     if (step?.kind === 'returnShip' && gap < 11) tryAdvance('returnShip');
     const shownStep = questStep(questRef.current);
