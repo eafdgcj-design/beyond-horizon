@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { clamp, damp } from '../systems/physics';
 import { consumeLook, input, moveVector } from '../systems/input';
 import { appStore } from '../game/state';
+import { audio } from '../systems/audio';
 
 export interface ShipHandle {
   position: THREE.Vector3;
@@ -116,6 +117,8 @@ export function Ship({ onUpdate, assist }: ShipProps) {
     }
     camera.position.copy(camPos);
     camera.lookAt(state.position.clone().addScaledVector(tmp.forward, 14));
+
+    audio.setJet(state.speed > 3);
 
     onUpdate?.({
       position: state.position,

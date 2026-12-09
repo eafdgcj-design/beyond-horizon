@@ -238,6 +238,8 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
 
   useEffect(() => {
     clearColliders();
+    audio.setAmbientLevel(0.22);
+    return () => audio.setAmbientLevel(0);
   }, []);
 
   const allNodes = nodes.every(Boolean);

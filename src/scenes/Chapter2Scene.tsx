@@ -270,6 +270,8 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
 
   useEffect(() => {
     clearColliders();
+    audio.setAmbientLevel(0.16);
+    return () => audio.setAmbientLevel(0);
   }, []);
 
   useFrame((_, delta) => {

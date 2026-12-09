@@ -113,6 +113,11 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
   const assist = useMemo(() => ({ target: portWorld, active: false }), [portWorld]);
 
   useEffect(() => {
+    audio.setAmbientLevel(0.14);
+    return () => audio.setAmbientLevel(0);
+  }, []);
+
+  useEffect(() => {
     if (phase !== 'docking') return;
     const t = setTimeout(() => setPhase('wormhole'), 2400);
     return () => clearTimeout(t);

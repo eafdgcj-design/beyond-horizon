@@ -197,6 +197,11 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
     };
   }, [aligned, corePos, nodes, phase]);
 
+  useEffect(() => {
+    audio.setAmbientLevel(0.2);
+    return () => audio.setAmbientLevel(0);
+  }, []);
+
   const finish = () => {
     if (done.current) return;
     done.current = true;
