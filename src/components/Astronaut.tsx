@@ -94,21 +94,21 @@ export const Astronaut = forwardRef<AstronautHandle, { scale?: number }>(functio
       {/* legs */}
       <group ref={leftLeg} position={[-0.16, 0.92, 0]}>
         <mesh position={[0, -0.45, 0]} castShadow>
-          <capsuleGeometry args={[0.105, 0.6, 4, 10]} />
+          <capsuleGeometry args={[0.128, 0.52, 4, 12]} />
           <meshStandardMaterial color={SUIT} roughness={0.6} metalness={0.05} />
         </mesh>
         <mesh position={[0, -0.85, 0.04]} castShadow>
-          <boxGeometry args={[0.19, 0.16, 0.3]} />
+          <boxGeometry args={[0.23, 0.19, 0.36]} />
           <meshStandardMaterial color={JOINT} roughness={0.75} />
         </mesh>
       </group>
       <group ref={rightLeg} position={[0.16, 0.92, 0]}>
         <mesh position={[0, -0.45, 0]} castShadow>
-          <capsuleGeometry args={[0.105, 0.6, 4, 10]} />
+          <capsuleGeometry args={[0.128, 0.52, 4, 12]} />
           <meshStandardMaterial color={SUIT} roughness={0.6} metalness={0.05} />
         </mesh>
         <mesh position={[0, -0.85, 0.04]} castShadow>
-          <boxGeometry args={[0.19, 0.16, 0.3]} />
+          <boxGeometry args={[0.23, 0.19, 0.36]} />
           <meshStandardMaterial color={JOINT} roughness={0.75} />
         </mesh>
       </group>
@@ -139,12 +139,12 @@ export const Astronaut = forwardRef<AstronautHandle, { scale?: number }>(functio
           <boxGeometry args={[0.42, 0.44, 0.18]} />
           <meshStandardMaterial color={SUIT_SHADE} roughness={0.6} metalness={0.15} />
         </mesh>
-        <mesh position={[-0.12, 0.16, -0.3]} castShadow>
-          <cylinderGeometry args={[0.055, 0.055, 0.3, 10]} />
+        <mesh position={[-0.1, 0.0, -0.3]} castShadow>
+          <cylinderGeometry args={[0.048, 0.052, 0.22, 10]} />
           <meshStandardMaterial color={JOINT} roughness={0.4} metalness={0.6} />
         </mesh>
-        <mesh position={[0.12, 0.16, -0.3]} castShadow>
-          <cylinderGeometry args={[0.055, 0.055, 0.3, 10]} />
+        <mesh position={[0.1, 0.0, -0.3]} castShadow>
+          <cylinderGeometry args={[0.048, 0.052, 0.22, 10]} />
           <meshStandardMaterial color={JOINT} roughness={0.4} metalness={0.6} />
         </mesh>
         <group ref={flames} visible={false} position={[0, -0.02, -0.3]}>
@@ -182,7 +182,7 @@ export const Astronaut = forwardRef<AstronautHandle, { scale?: number }>(functio
         {/* arms */}
         <group ref={leftArm} position={[-0.3, 0.56, 0]}>
           <mesh position={[0, -0.26, 0]} castShadow>
-            <capsuleGeometry args={[0.078, 0.36, 4, 10]} />
+            <capsuleGeometry args={[0.088, 0.34, 4, 10]} />
             <meshStandardMaterial color={SUIT} roughness={0.6} />
           </mesh>
           <mesh position={[0, -0.5, 0]} castShadow>
@@ -192,7 +192,7 @@ export const Astronaut = forwardRef<AstronautHandle, { scale?: number }>(functio
         </group>
         <group ref={rightArm} position={[0.3, 0.56, 0]}>
           <mesh position={[0, -0.26, 0]} castShadow>
-            <capsuleGeometry args={[0.078, 0.36, 4, 10]} />
+            <capsuleGeometry args={[0.088, 0.34, 4, 10]} />
             <meshStandardMaterial color={SUIT} roughness={0.6} />
           </mesh>
           <mesh position={[0, -0.5, 0]} castShadow>

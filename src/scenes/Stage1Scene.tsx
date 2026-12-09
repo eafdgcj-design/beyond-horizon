@@ -9,6 +9,7 @@ import { telemetry } from '../game/telemetry';
 import { terrainHeight } from '../systems/physics';
 import { addCollider, clearColliders } from '../systems/colliders';
 import { audio } from '../systems/audio';
+import { SkyDome, DistantPlanet } from '../components/SkyDome';
 
 function mulberry32(seed: number) {
   let a = seed;
@@ -267,6 +268,8 @@ export function Stage1Scene({ quality, onComplete }: { quality: Quality; onCompl
         shadow-camera-far={160}
         shadow-bias={-0.0006}
       />
+      <SkyDome top="#03060d" bottom="#22344f" />
+      <DistantPlanet position={[-150, 120, -240]} radius={34} color="#2b4f74" glow="#6fb4ff" />
       <Stars count={QUALITY[quality].stars} />
       <Terrain quality={quality} />
       <Rocks quality={quality} />
