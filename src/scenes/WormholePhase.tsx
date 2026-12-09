@@ -1,9 +1,9 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { consumeLook, input, moveVector } from '../systems/input';
+import { consumeInteract, consumeLook, input, moveVector } from '../systems/input';
 import { clamp, damp } from '../systems/physics';
-import { setHud } from '../game/state';
+import { setHud, setOverlay } from '../game/state';
 import { audio } from '../systems/audio';
 
 const TUNNEL_RADIUS = 26;
@@ -50,15 +50,19 @@ const fragmentShader = [
   'uniform vec3 uColorA;',
   'uniform vec3 uColorB;',
   'uniform float uRadius;',
+  'uniform float uScroll;',
   'varying vec2 vUv;',
   'void main() {',
   '  float a = vUv.x * 6.28318;',
-  '  float swirl = sin(a * 5.0 + uTime * 1.5 + sin(vUv.y * 8.0 + uTime * 0.7) * 1.8);',
-  '  float streak = sin(vUv.y * 90.0 - uTime * 5.0 + swirl * 2.2);',
+  '  float vy = vUv.y + uScroll;',
+  '  float swirl = sin(a * 5.0 + uTime * 1.5 + sin(vy * 8.0 + uTime * 0.7) * 1.8);',
+  '  float streak = sin(vy * 90.0 + swirl * 2.2);',
   '  float bands = smoothstep(0.05, 0.95, abs(swirl * 0.6 + streak * 0.4));',
   '  vec3 col = mix(uColorA, uColorB, bands);',
   '  col += vec3(0.55, 0.82, 1.0) * pow(bands, 7.0) * 1.6;',
   '  float edge = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.78, vUv.y);',
+  '  float streaks = pow(max(0.0, sin(a * 40.0 + vy * 260.0)), 24.0);',
+  '  col += vec3(0.75, 0.92, 1.0) * streaks * 0.9;',
   '  gl_FragColor = vec4(col * edge, 1.0);',
   '}',
 ].join('\n');
@@ -74,6 +78,7 @@ function Tunnel() {
           uColorA: { value: new THREE.Color('#0a2f5c') },
           uColorB: { value: new THREE.Color('#7fe3ff') },
           uRadius: { value: TUNNEL_RADIUS },
+          uScroll: { value: 0 },
         },
         vertexShader,
         fragmentShader,
@@ -83,6 +88,8 @@ function Tunnel() {
 
   useFrame((state) => {
     material.uniforms.uTime.value = state.clock.elapsedTime;
+    // flow the tunnel bands toward the camera so forward motion is visible
+    material.uniforms.uScroll.value = (state.clock.elapsedTime * FLY_SPEED) / TUNNEL_LENGTH;
   });
 
   return (
@@ -133,10 +140,50 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
   const lookAt = useMemo(() => new THREE.Vector3(), []);
   const hudTimer = useRef(0);
 
+  const retry = useRef<() => void>(() => undefined);
+  retry.current = () => {
+    const s = state.current;
+    s.health = 100;
+    s.z = 0;
+    s.prevZ = 0;
+    s.x = 0;
+    s.y = 0;
+    s.hits = 0;
+    s.shake = 0;
+    s.done = false;
+    input.interactQueued = false;
+    overlayShown.current = false;
+    setOverlay({ label: null, action: null });
+    setHud({ health: 100, objective: 'اعبر الثقب الدودي — 0%', hint: 'تفادى الحلقات البرتقالية — المركبة بتتقدم لوحدها', prompt: null });
+  };
+
+  useEffect(() => () => setOverlay({ label: null, action: null }), []);
+
+  const overlayShown = useRef(false);
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__bhHurt = (amount: number) => {
+      const s = state.current;
+      s.health = Math.max(0, s.health - amount);
+      if (s.health <= 0) s.done = true;
+    };
+  }, []);
+
   useFrame((_, delta) => {
     const dt = Math.min(delta, 1 / 20);
     const s = state.current;
-    if (s.done) return;
+
+    // Dead: keep the scene alive so the touch retry can still fire.
+    if (s.done) {
+      if (s.health <= 0) {
+        if (input.interactQueued || consumeInteract()) {
+          retry.current();
+        } else if (!overlayShown.current) {
+          overlayShown.current = true;
+          setOverlay({ label: 'إعادة المحاولة', action: () => retry.current() });
+        }
+      }
+      return;
+    }
 
     const look = consumeLook();
     const mv = moveVector();
@@ -160,9 +207,10 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
             s.done = true;
             setHud({
               objective: 'تحطّمت المركبة في الثقب الدودي',
-              hint: 'اضغط زر تفاعل للمحاولة من جديد',
-              prompt: 'إعادة المحاولة',
+              hint: 'اضغط زر إعادة المحاولة على الشاشة',
+              prompt: null,
             });
+            setOverlay({ label: 'إعادة المحاولة', action: () => retry.current() });
           }
         } else {
           audio.lock();
@@ -192,12 +240,12 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
     if (hudTimer.current > 0.14) {
       hudTimer.current = 0;
       if (!s.done) {
-        const remaining = Math.max(0, Math.round(-(s.z + TUNNEL_LENGTH - 140)));
-        const bucket = Math.ceil(remaining / 100) * 100;
+        const goal = TUNNEL_LENGTH - 150;
+        const pct = Math.max(0, Math.min(100, Math.round((-s.z / goal) * 100)));
         setHud({
           health: Math.round(s.health),
-          objective: bucket > 0 ? 'اعبر الثقب الدودي — باقي ' + bucket + ' م' : 'الخروج من الثقب الدودي',
-          hint: 'تجنّب الحلقات البرتقالية، كل ارتطام يخصم من الصحة',
+          objective: pct < 100 ? 'اعبر الثقب الدودي — ' + pct + '%' : 'الخروج من الثقب الدودي',
+          hint: 'تفادى الحلقات البرتقالية — المركبة بتتقدم لوحدها',
           prompt: null,
           gravity: 0,
         });
@@ -210,26 +258,15 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
         health: Math.round(s.health),
         hits: s.hits,
         done: s.done,
+        progress: Math.max(0, Math.min(100, Math.round((-s.z / (TUNNEL_LENGTH - 150)) * 100))),
       };
     }
 
     if (!s.done && s.z < -(TUNNEL_LENGTH - 150)) {
       s.done = true;
       audio.chime();
+      setOverlay({ label: null, action: null });
       onComplete();
-    }
-
-    if (s.done && s.health <= 0) {
-      if (input.interactQueued) {
-        input.interactQueued = false;
-        s.health = 100;
-        s.z = 0;
-        s.prevZ = 0;
-        s.x = 0;
-        s.y = 0;
-        s.hits = 0;
-        s.done = false;
-      }
     }
   });
 

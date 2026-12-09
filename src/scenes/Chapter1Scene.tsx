@@ -129,6 +129,8 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
     assist.active = distance < 45 && angleDeg < 35;
 
     timer.current += delta;
+    const canDock = distance < 12 && angleDeg < 35 && relSpeed < 5;
+    const autoDock = distance < 3 && relSpeed < 3;
     if (timer.current > 0.12) {
       timer.current = 0;
       setHud({
@@ -136,8 +138,8 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
           distance > 8
             ? 'اقترب من محطة إنديورانس — المسافة ' + distance.toFixed(0) + ' م · زاوية الالتزام ' + angleDeg + '°'
             : 'حاذِ فتحة الالتزام واضغط زر تفاعل',
-        hint: 'السرعة النسبية ' + relSpeed.toFixed(1) + ' م/ث · المطلوب أقل من 3.5 م/ث',
-        prompt: distance < 10 && angleDeg < 30 && relSpeed < 3.5 ? 'التحام' : null,
+        hint: 'السرعة النسبية ' + relSpeed.toFixed(1) + ' م/ث · المطلوب أقل من 5 م/ث',
+        prompt: canDock ? 'التحام' : null,
         gravity: 0,
       });
       window.__bh = {
@@ -145,16 +147,17 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
         distance: +distance.toFixed(1),
         angle: angleDeg,
         speed: +relSpeed.toFixed(2),
+        canDock,
         pos: { x: +s.position.x.toFixed(1), y: +s.position.y.toFixed(1), z: +s.position.z.toFixed(1) },
       };
     }
 
-    if (distance < 10 && angleDeg < 30 && relSpeed < 3.5 && consumeInteract()) {
+    if (autoDock || (canDock && consumeInteract())) {
       setPhase('docking');
       audio.chime();
       setHud({
         objective: 'تم الالتزام بمحطة إنديورانس',
-        hint: 'جاري الدخول إلى الثقب الدودي...',
+        hint: 'داخل النفق المركبة بتتقدم لوحدها — تفادى الحلقات البرتقالية باليمين والشمال وفوق وتحت',
         prompt: null,
       });
     }

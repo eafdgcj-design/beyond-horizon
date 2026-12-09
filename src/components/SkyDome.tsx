@@ -2,7 +2,17 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 
 /** Gradient sky dome: cheap, no textures, works on low-end phones. */
-export function SkyDome({ top = '#04070f', bottom = '#1c2b44', radius = 500 }: { top?: string; bottom?: string; radius?: number }) {
+export function SkyDome({
+  top = '#04070f',
+  bottom = '#1c2b44',
+  radius = 500,
+  stars = 1,
+}: {
+  top?: string;
+  bottom?: string;
+  radius?: number;
+  stars?: number;
+}) {
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -14,6 +24,7 @@ export function SkyDome({ top = '#04070f', bottom = '#1c2b44', radius = 500 }: {
           bottomColor: { value: new THREE.Color(bottom) },
           offset: { value: 40 },
           exponent: { value: 0.85 },
+          starAmount: { value: stars },
         },
         vertexShader: [
           'varying vec3 vWorld;',
@@ -28,15 +39,28 @@ export function SkyDome({ top = '#04070f', bottom = '#1c2b44', radius = 500 }: {
           'uniform vec3 bottomColor;',
           'uniform float offset;',
           'uniform float exponent;',
+          'uniform float starAmount;',
           'varying vec3 vWorld;',
+          'float hash13(vec3 p) {',
+          '  p = fract(p * 0.1031);',
+          '  p += dot(p, p.yzx + 33.33);',
+          '  return fract((p.x + p.y) * p.z);',
+          '}',
           'void main() {',
           '  float h = normalize(vWorld + vec3(0.0, offset, 0.0)).y;',
           '  float t = pow(max(h, 0.0), exponent);',
-          '  gl_FragColor = vec4(mix(bottomColor, topColor, t), 1.0);',
+          '  vec3 col = mix(bottomColor, topColor, t);',
+          '  vec3 dir = normalize(vWorld);',
+          '  vec3 cell = floor(dir * 900.0);',
+          '  float rnd = hash13(cell);',
+          '  float star = step(0.9985, rnd) * smoothstep(-0.02, 0.30, dir.y);',
+          '  float twinkle = 0.65 + 0.35 * hash13(cell + 7.0);',
+          '  col += vec3(0.82, 0.90, 1.0) * star * twinkle * starAmount;',
+          '  gl_FragColor = vec4(col, 1.0);',
           '}',
         ].join('\n'),
       }),
-    [top, bottom]
+    [top, bottom, stars]
   );
 
   return (

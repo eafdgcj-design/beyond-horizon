@@ -30,7 +30,7 @@ export const CHAPTERS: ChapterDef[] = [
     title: 'الفصل 2: كوكب المحيط',
     subtitle: 'جاذبية ثقيلة 1.30G',
     gravity: 1.3,
-    ready: false,
+    ready: true,
     brief: 'أمواج مدّ عاتية تحت غارغانتوا. ابحث عن الصندوق الأسود وأضئ المنارات.',
   },
   {

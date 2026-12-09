@@ -1,0 +1,446 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { Player, type Interactable } from '../components/Player';
+import { Ocean, BlackHole, TidalWave } from './OceanScene';
+import { SkyDome } from '../components/SkyDome';
+import { Effects } from './Effects';
+import { QUALITY } from '../game/quality';
+import { completeChapter, setHud, type Quality } from '../game/state';
+import { terrainHeight } from '../systems/physics';
+import { addCollider, clearColliders } from '../systems/colliders';
+import { audio } from '../systems/audio';
+
+const WATER_LEVEL = 0.6;
+
+const PYLON_SPOTS: [number, number][] = [
+  [19, -24],
+  [-26, -16],
+  [8, 27],
+];
+
+const BLACK_BOX_SPOT: [number, number] = [-15, 9];
+const VEHICLE_SPOT: [number, number] = [0, 20];
+
+function mulberry32(seed: number) {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function Rocks({ quality }: { quality: Quality }) {
+  const rocks = useMemo(() => {
+    const rand = mulberry32(1337);
+    const count = quality === 'low' ? 16 : quality === 'medium' ? 24 : 32;
+    const list: { x: number; z: number; y: number; r: number; h: number; rot: number }[] = [];
+    let guard = 0;
+    while (list.length < count && guard < 400) {
+      guard += 1;
+      const a = rand() * Math.PI * 2;
+      const d = 14 + rand() * 66;
+      const x = Math.cos(a) * d;
+      const z = Math.sin(a) * d;
+      if (Math.hypot(x - VEHICLE_SPOT[0], z - VEHICLE_SPOT[1]) < 9) continue;
+      if (Math.hypot(x - BLACK_BOX_SPOT[0], z - BLACK_BOX_SPOT[1]) < 7) continue;
+      if (PYLON_SPOTS.some(([px, pz]) => Math.hypot(x - px, z - pz) < 7)) continue;
+      const h = 2.4 + rand() * 7.5;
+      list.push({ x, z, y: terrainHeight(x, z) - 0.6, r: 0.9 + rand() * 2.1, h, rot: rand() * Math.PI });
+    }
+    return list;
+  }, [quality]);
+
+  return (
+    <group>
+      {rocks.map((r, i) => (
+        <mesh
+          key={i}
+          position={[r.x, r.y + r.h / 2, r.z]}
+          rotation={[0, r.rot, 0]}
+          castShadow
+          ref={(m) => {
+            if (m) addCollider(m);
+          }}
+        >
+          <coneGeometry args={[r.r, r.h, 5, 1]} />
+          <meshStandardMaterial color={i % 3 === 0 ? '#2b3a40' : '#384a50'} roughness={0.95} metalness={0.05} flatShading />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function Wreck({ position }: { position: THREE.Vector3 }) {
+  return (
+    <group position={position} rotation={[0, 0.6, 0]}>
+      <mesh position={[1.6, 0.35, 0.8]} rotation={[0.3, 0.4, 0.6]} castShadow ref={(m) => { if (m) addCollider(m); }}>
+        <boxGeometry args={[2.4, 0.5, 1.6]} />
+        <meshStandardMaterial color="#4a565c" roughness={0.85} metalness={0.3} flatShading />
+      </mesh>
+      <mesh position={[-1.4, 0.4, -1.1]} rotation={[0.7, 0.9, 0.2]} castShadow>
+        <boxGeometry args={[1.7, 0.35, 1.1]} />
+        <meshStandardMaterial color="#3d4a50" roughness={0.9} metalness={0.25} flatShading />
+      </mesh>
+      <mesh position={[0.2, 0.9, -0.4]} rotation={[0.2, 0.2, 1.1]} castShadow>
+        <cylinderGeometry args={[0.18, 0.18, 2.6, 6]} />
+        <meshStandardMaterial color="#6b767c" roughness={0.7} metalness={0.5} />
+      </mesh>
+    </group>
+  );
+}
+
+function Terrain({ quality }: { quality: Quality }) {
+  const geometry = useMemo(() => {
+    const segments = quality === 'low' ? 64 : quality === 'medium' ? 96 : 132;
+    const geo = new THREE.PlaneGeometry(180, 180, segments, segments);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const colors = new Float32Array(pos.count * 3);
+    const wet = new THREE.Color('#12303c');
+    const rock = new THREE.Color('#3a4a4f');
+    const sand = new THREE.Color('#5d6a63');
+    const c = new THREE.Color();
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const h = terrainHeight(x, z);
+      pos.setY(i, h);
+      const above = THREE.MathUtils.clamp((h - WATER_LEVEL) / 7, 0, 1);
+      c.copy(wet).lerp(rock, above).lerp(sand, above * 0.35);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    return geo;
+  }, [quality]);
+
+  return (
+    <mesh geometry={geometry} receiveShadow>
+      <meshStandardMaterial vertexColors roughness={0.9} metalness={0.08} />
+    </mesh>
+  );
+}
+
+function Pylon({ position, active }: { position: THREE.Vector3; active: boolean }) {
+  const glow = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!glow.current) return;
+    const t = state.clock.elapsedTime;
+    const mat = glow.current.material as THREE.MeshStandardMaterial;
+    mat.emissiveIntensity = active ? 2.6 + Math.sin(t * 6) * 0.4 : 0.25;
+  });
+  return (
+    <group position={position}>
+      <mesh
+        position={[0, 1.4, 0]}
+        castShadow
+        ref={(m) => {
+          if (m) addCollider(m);
+        }}
+      >
+        <cylinderGeometry args={[0.75, 1.05, 2.8, 8]} />
+        <meshStandardMaterial color="#4c5b63" roughness={0.6} metalness={0.4} />
+      </mesh>
+      <mesh ref={glow} position={[0, 2.9, 0]}>
+        <octahedronGeometry args={[0.62, 0]} />
+        <meshStandardMaterial
+          color={active ? '#7ff2ff' : '#2b4a55'}
+          emissive={active ? '#3ee0ff' : '#123842'}
+          emissiveIntensity={active ? 2.8 : 0.25}
+        />
+      </mesh>
+      <pointLight color="#3ee0ff" intensity={active ? 9 : 0.8} distance={18} position={[0, 2.9, 0]} />
+    </group>
+  );
+}
+
+function Beacon({ position, lit }: { position: THREE.Vector3; lit: boolean }) {
+  const ring = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!ring.current) return;
+    ring.current.rotation.y = state.clock.elapsedTime * (lit ? 2.4 : 0.4);
+  });
+  return (
+    <group position={position}>
+      <mesh position={[0, 2.2, 0]} castShadow ref={(m) => { if (m) addCollider(m); }}>
+        <cylinderGeometry args={[1.5, 2.2, 4.4, 10]} />
+        <meshStandardMaterial color="#3d4a52" roughness={0.55} metalness={0.5} />
+      </mesh>
+      <mesh ref={ring} position={[0, 4.7, 0]}>
+        <torusGeometry args={[1.15, 0.16, 8, 26]} />
+        <meshStandardMaterial
+          color={lit ? '#ffe9a8' : '#5c6a70'}
+          emissive={lit ? '#ffcc66' : '#1a2226'}
+          emissiveIntensity={lit ? 3 : 0.2}
+        />
+      </mesh>
+      <pointLight color="#ffcc66" intensity={lit ? 22 : 1.2} distance={60} position={[0, 5, 0]} />
+    </group>
+  );
+}
+
+function BlackBox({ position, taken }: { position: THREE.Vector3; taken: boolean }) {
+  const box = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!box.current) return;
+    box.current.rotation.y = state.clock.elapsedTime * 0.5;
+    box.current.position.y = position.y + 0.75 + Math.sin(state.clock.elapsedTime * 1.6) * 0.08;
+  });
+  return (
+    <group>
+      <mesh ref={box} position={[position.x, position.y + 0.75, position.z]} castShadow>
+        <boxGeometry args={[0.9, 0.7, 0.6]} />
+        <meshStandardMaterial
+          color={taken ? '#6a7a80' : '#1d2a30'}
+          emissive={taken ? '#2a3a40' : '#ff8a3c'}
+          emissiveIntensity={taken ? 0.2 : 1.4}
+          roughness={0.5}
+          metalness={0.5}
+        />
+      </mesh>
+      <pointLight color="#ff8a3c" intensity={taken ? 0 : 3.5} distance={9} position={[position.x, position.y + 1, position.z]} />
+    </group>
+  );
+}
+
+function Lander({ position }: { position: THREE.Vector3 }) {
+  return (
+    <group position={position}>
+      <mesh position={[0, 2.1, 0]} castShadow ref={(m) => { if (m) addCollider(m); }}>
+        <cylinderGeometry args={[1.5, 1.8, 3.4, 12]} />
+        <meshStandardMaterial color="#b9c3c8" roughness={0.4} metalness={0.65} />
+      </mesh>
+      <mesh position={[0, 4.1, 0]}>
+        <coneGeometry args={[1.5, 1.6, 12]} />
+        <meshStandardMaterial color="#8e9aa1" roughness={0.5} metalness={0.5} />
+      </mesh>
+      <mesh position={[0, 1.9, 0.1]}>
+        <boxGeometry args={[1.1, 0.7, 0.12]} />
+        <meshStandardMaterial color="#0d2a33" emissive="#3ee0ff" emissiveIntensity={1.6} />
+      </mesh>
+      {[0, 1, 2, 3].map((i) => {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        return (
+          <mesh key={i} position={[Math.cos(a) * 1.6, 0.55, Math.sin(a) * 1.6]} rotation={[Math.cos(a) * 0.35, 0, -Math.sin(a) * 0.35]}>
+            <cylinderGeometry args={[0.13, 0.13, 2.4, 6]} />
+            <meshStandardMaterial color="#6f7b82" roughness={0.6} metalness={0.4} />
+          </mesh>
+        );
+      })}
+      <pointLight color="#3ee0ff" intensity={4} distance={14} position={[0, 2.4, 1]} />
+    </group>
+  );
+}
+
+export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
+  const [activePylons, setActivePylons] = useState<boolean[]>([false, false, false]);
+  const [boxFound, setBoxFound] = useState(false);
+  const [done, setDone] = useState(false);
+  const waveZ = useRef(-120);
+  const waveTimer = useRef(0);
+  const waveActive = useRef(true);
+  const waveHit = useRef(false);
+  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void } | null>(null);
+  const hudTimer = useRef(0);
+  const lastHint = useRef('');
+  // Mirrors of the puzzle state, so the HUD frame loop never reads a stale closure.
+  const mirror = useRef({ boxFound: false, lit: [false, false, false] });
+
+  const pylonPositions = useMemo(
+    () => PYLON_SPOTS.map(([x, z]) => new THREE.Vector3(x, terrainHeight(x, z), z)),
+    []
+  );
+  const beaconPosition = useMemo(() => new THREE.Vector3(0, terrainHeight(0, -2), -2), []);
+  const blackBoxPosition = useMemo(
+    () => new THREE.Vector3(BLACK_BOX_SPOT[0], terrainHeight(BLACK_BOX_SPOT[0], BLACK_BOX_SPOT[1]), BLACK_BOX_SPOT[1]),
+    []
+  );
+  const vehiclePosition = useMemo(
+    () => new THREE.Vector3(VEHICLE_SPOT[0], terrainHeight(VEHICLE_SPOT[0], VEHICLE_SPOT[1]), VEHICLE_SPOT[1]),
+    []
+  );
+  const litCount = activePylons.filter(Boolean).length;
+  const allLit = litCount === 3;
+
+  useEffect(() => {
+    clearColliders();
+  }, []);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+
+    waveTimer.current += dt;
+    if (!waveActive.current && waveTimer.current > 8) {
+      waveActive.current = true;
+      waveHit.current = false;
+      waveZ.current = -120;
+      audio.rumble();
+    }
+    if (waveActive.current) {
+      waveZ.current += 34 * dt;
+      const p = playerApi.current?.position;
+      if (p && !waveHit.current && Math.abs(waveZ.current - p.z) < 3.4) {
+        waveHit.current = true;
+        if (p.y < WATER_LEVEL + 1.8) {
+          playerApi.current?.damage(18);
+          audio.rumble();
+        }
+      }
+      if (waveZ.current > 130) {
+        waveActive.current = false;
+        waveTimer.current = 0;
+      }
+    }
+
+    hudTimer.current += dt;
+    if (hudTimer.current > 0.25) {
+      hudTimer.current = 0;
+      const p = playerApi.current?.position;
+      const incoming = waveActive.current && p ? waveZ.current < p.z && p.z - waveZ.current < 55 : false;
+      const m = mirror.current;
+      const litNow = m.lit.filter(Boolean).length;
+      const litAll = litNow === 3;
+      let objective = 'ابحث عن الصندوق الأسود قرب الحطام';
+      let hint = 'موجات المد تجرف كل ما يلامس الماء — ابقَ على المرتفعات';
+      if (m.boxFound && !litAll) {
+        objective = 'أشعل أعمدة الطاقة الثلاث حول المنارة — ' + litNow + ' من 3';
+        hint = 'اضغط تفاعل عند كل عمود. الليزر يصل إلى المنارة';
+      }
+      if (litAll) {
+        objective = 'عُد إلى المركبة وأقلع قبل الموجة القادمة';
+        hint = 'اضغط تفاعل عند المركبة';
+      }
+      if (incoming) {
+        hint = 'موجة مدّ قادمة — اضغط الدفع النفاث لتقفز فوقها';
+      }
+      if (hint !== lastHint.current) lastHint.current = hint;
+      setHud({ objective, hint, gravity: 1.3 });
+    }
+  });
+
+  const finish = () => {
+    if (done) return;
+    setDone(true);
+    audio.chime();
+    completeChapter(2);
+    onComplete();
+  };
+
+  const interactables = useMemo<Interactable[]>(() => {
+    const list: Interactable[] = [];
+    if (!boxFound) {
+      list.push({
+        position: blackBoxPosition,
+        label: 'فحص الصندوق الأسود',
+        radius: 3.4,
+        onInteract: () => {
+          mirror.current.boxFound = true;
+          setBoxFound(true);
+          audio.lock();
+          audio.chime();
+        },
+      });
+    }
+    if (boxFound) {
+      pylonPositions.forEach((p, i) => {
+        if (activePylons[i]) return;
+        list.push({
+          position: p,
+          label: 'إشعال عمود الطاقة',
+          radius: 3.6,
+          onInteract: () => {
+            if (mirror.current.lit[i]) return;
+            mirror.current.lit = mirror.current.lit.map((v, idx) => (idx === i ? true : v));
+            setActivePylons((prev) => {
+              if (prev[i]) return prev;
+              const next = [...prev];
+              next[i] = true;
+              audio.lock();
+              return next;
+            });
+          },
+        });
+      });
+    }
+    if (allLit) {
+      list.push({
+        position: vehiclePosition,
+        label: 'الإقلاع بالمركبة',
+        radius: 5,
+        onInteract: finish,
+      });
+    }
+    return list;
+  }, [activePylons, allLit, blackBoxPosition, boxFound, pylonPositions, vehiclePosition, done]);
+
+  return (
+    <>
+      <color attach="background" args={['#071018']} />
+      <SkyDome top="#05080f" bottom="#2a4358" radius={640} />
+      <ambientLight intensity={0.5} />
+      <hemisphereLight args={['#8fc4e8', '#0b2230', 0.55]} />
+      <directionalLight
+        position={[-90, 60, 40]}
+        intensity={1.9}
+        color="#ffe3c2"
+        castShadow
+        shadow-mapSize-width={QUALITY[quality].shadowMap}
+        shadow-mapSize-height={QUALITY[quality].shadowMap}
+      />
+      <BlackHole position={[-120, 62, -330]} size={230} />
+      <Terrain quality={quality} />
+      <Rocks quality={quality} />
+      <Ocean level={WATER_LEVEL} />
+      <TidalWave zRef={waveZ} activeRef={waveActive} />
+      <Wreck position={blackBoxPosition} />
+      <Beacon position={beaconPosition} lit={allLit} />
+      <BlackBox position={blackBoxPosition} taken={boxFound} />
+      <Lander position={vehiclePosition} />
+      {pylonPositions.map((p, i) => (
+        <Pylon key={i} position={p} active={activePylons[i]} />
+      ))}
+      {activePylons.map((on, i) =>
+        on ? (
+          <mesh key={i}>
+            <bufferGeometry>
+              <bufferAttribute
+                attach="attributes-position"
+                args={[
+                  new Float32Array([
+                    pylonPositions[i].x,
+                    pylonPositions[i].y + 2.9,
+                    pylonPositions[i].z,
+                    beaconPosition.x,
+                    beaconPosition.y + 4.7,
+                    beaconPosition.z,
+                    beaconPosition.x,
+                    beaconPosition.y + 4.7,
+                    beaconPosition.z,
+                  ]),
+                  3,
+                ]}
+              />
+            </bufferGeometry>
+            <lineBasicMaterial color="#7ff2ff" transparent opacity={0.9} />
+          </mesh>
+        ) : null
+      )}
+      <Player
+        gravity={1.3}
+        vacuum
+        spawn={[0, 0, 14]}
+        interactables={interactables}
+        onReady={(api) => {
+          playerApi.current = api;
+        }}
+      />
+      <Effects quality={quality} />
+    </>
+  );
+}

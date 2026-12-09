@@ -29,7 +29,12 @@ interface PlayerProps {
   vacuum?: boolean;
   spawn?: [number, number, number];
   interactable?: Interactable | null;
-  onReady?: (api: { position: THREE.Vector3 }) => void;
+  interactables?: Interactable[];
+  onReady?: (api: {
+    position: THREE.Vector3;
+    damage: (amount: number) => void;
+    teleport: (x: number, z: number) => void;
+  }) => void;
 }
 
 declare global {
@@ -41,7 +46,7 @@ declare global {
 const MAX_FRAME_TIME = 0.25;
 const FIXED_STEP = 1 / 60;
 
-export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactable, onReady }: PlayerProps) {
+export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactable, interactables, onReady }: PlayerProps) {
   const { camera, gl } = useThree();
   const body = useRef<THREE.Group>(null);
   const astronaut = useRef<AstronautHandle>(null);
@@ -85,8 +90,20 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
   );
 
   useEffect(() => {
-    onReady?.({ position: pos });
-  }, [onReady, pos]);
+    const api = {
+      position: pos,
+      damage: (amount: number) => {
+        health.current = Math.max(0, health.current - amount);
+      },
+      teleport: (x: number, z: number) => {
+        pos.set(x, terrainHeight(x, z) + 0.1, z);
+        vel.set(0, 0, 0);
+        camInit.current = false;
+      },
+    };
+    onReady?.(api);
+    (window as unknown as Record<string, unknown>).__bhTeleport = api.teleport;
+  }, [onReady, pos, vel]);
 
   /** One fixed physics step: movement, gravity, jetpack, ground contact. */
   const stepPhysics = (dt: number) => {
@@ -192,6 +209,16 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       body.current.rotation.y = facing.current;
     }
 
+    if (health.current <= 0) {
+      health.current = PLAYER.maxHealth;
+      oxygen.current = PLAYER.maxOxygen;
+      fuel.current = PLAYER.maxFuel;
+      pos.set(spawn[0], terrainHeight(spawn[0], spawn[2]) + 0.1, spawn[2]);
+      vel.set(0, 0, 0);
+      camInit.current = false;
+      audio.rumble();
+    }
+
     const horizontalSpeed = Math.hypot(vel.x, vel.z);
     astronaut.current?.animate({
       speed: horizontalSpeed,
@@ -229,11 +256,20 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
 
     const pressed = consumeInteract();
     let prompt: string | null = null;
-    if (interactable) {
-      const d = pos.distanceTo(interactable.position);
-      if (d < (interactable.radius ?? 3.4)) {
-        prompt = interactable.label;
-        if (pressed) interactable.onInteract();
+    const list = interactables ?? (interactable ? [interactable] : []);
+    if (list.length > 0) {
+      let best: Interactable | null = null;
+      let bestDist = Infinity;
+      for (const item of list) {
+        const d = pos.distanceTo(item.position);
+        if (d < (item.radius ?? 3.4) && d < bestDist) {
+          best = item;
+          bestDist = d;
+        }
+      }
+      if (best) {
+        prompt = best.label;
+        if (pressed) best.onInteract();
       }
     }
 

@@ -57,9 +57,10 @@ export function Ship({ onUpdate, assist }: ShipProps) {
     const mv = moveVector();
     const boosting = input.jumpHeld;
     const braking = input.sprint;
-    const throttle = Math.max(0, mv.y);
+    // The thrust button alone flies the ship forward, so touch players never need the stick.
+    const throttle = clamp(Math.max(mv.y, boosting ? 1 : 0), 0, 1);
     const targetSpeed = braking ? 0 : (boosting ? BOOST_SPEED : MAX_SPEED) * throttle;
-    state.speed = damp(state.speed, targetSpeed, braking ? 4.5 : boosting ? 2.4 : 1.5, dt);
+    state.speed = damp(state.speed, targetSpeed, braking ? 5 : boosting ? 3.2 : 2.2, dt);
 
     tmp.euler.set(state.pitch, state.yaw, state.roll, 'YXZ');
     state.quaternion.setFromEuler(tmp.euler);
@@ -67,7 +68,7 @@ export function Ship({ onUpdate, assist }: ShipProps) {
     tmp.up.set(0, 1, 0).applyQuaternion(state.quaternion);
 
     // arcade inertia: mostly along the nose, with a little drift
-    state.velocity.lerp(tmp.forward.clone().multiplyScalar(state.speed), 1 - Math.exp(-3.2 * dt));
+    state.velocity.lerp(tmp.forward.clone().multiplyScalar(state.speed), 1 - Math.exp(-4.2 * dt));
     // side thrusters from the joystick X axis
     if (Math.abs(mv.x) > 0.2) {
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(state.quaternion);
@@ -81,7 +82,7 @@ export function Ship({ onUpdate, assist }: ShipProps) {
       const gap = toPort.length();
       if (gap > 0.2) {
         toPort.normalize();
-        const glide = Math.min(6.5, Math.max(1.1, gap * 0.4));
+        const glide = Math.min(2.8, Math.max(0.9, gap * 0.32));
         state.velocity.lerp(toPort.multiplyScalar(glide), 1 - Math.exp(-2.2 * dt));
         state.speed = state.velocity.length();
       }

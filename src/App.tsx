@@ -12,7 +12,8 @@ import { ActionButtons } from './components/ActionButtons';
 import { TouchLook } from './components/TouchLook';
 import { Stage1Scene } from './scenes/Stage1Scene';
 import { Chapter1Scene } from './scenes/Chapter1Scene';
-import { appStore, setHud, useAppValue } from './game/state';
+import { Chapter2Scene } from './scenes/Chapter2Scene';
+import { appStore, setHud, useAppValue, useOverlay } from './game/state';
 import { QUALITY } from './game/quality';
 import { audio } from './systems/audio';
 import { attachKeyboard, resetInput } from './systems/input';
@@ -50,6 +51,7 @@ export default function App() {
   const muted = useAppValue((s) => s.settings.muted);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const overlay = useOverlay();
 
   useEffect(() => {
     attachKeyboard();
@@ -130,6 +132,7 @@ export default function App() {
               <Suspense fallback={null}>
                 {chapter === 0 && <Stage1Scene quality={quality} onComplete={() => setCompleted(true)} />}
                 {chapter === 1 && <Chapter1Scene quality={quality} onComplete={() => setCompleted(true)} />}
+                {chapter === 2 && <Chapter2Scene quality={quality} onComplete={() => setCompleted(true)} />}
               </Suspense>
             </Canvas>
           </GraphicsBoundary>
@@ -142,13 +145,21 @@ export default function App() {
             }}
           />
           <div className="safe-b pointer-events-none absolute inset-0 z-20">
-            <div className="absolute bottom-4 left-4">
-              <Joystick />
-            </div>
+            <Joystick />
             <div className="absolute bottom-4 right-4">
               <ActionButtons mode={chapter === 1 ? 'flight' : 'ground'} />
             </div>
           </div>
+
+          {overlay.label && (
+            <button
+              type="button"
+              onClick={() => overlay.action?.()}
+              className="pointer-events-auto absolute left-1/2 top-[36%] z-40 -translate-x-1/2 rounded-2xl border border-ice/50 bg-black/75 px-6 py-3 text-[13px] font-extrabold text-white backdrop-blur active:scale-95"
+            >
+              {overlay.label}
+            </button>
+          )}
 
           {paused && !settingsOpen && (
             <PauseMenu
@@ -160,11 +171,13 @@ export default function App() {
 
           {completed && !paused && !settingsOpen && (
             <CompletionCard
-              title={chapter === 1 ? 'أكملت الفصل 1' : 'أكملت التدريب'}
+              title={chapter === 1 ? 'أكملت الفصل 1' : chapter === 2 ? 'أكملت الفصل 2' : 'أكملت التدريب'}
               body={
                 chapter === 1
-                  ? 'التحمت بمحطة إنديورانس وعبرت الثقب الدودي. الفصل 2 (كوكب المحيط) قيد البناء.'
-                  : 'الحركة والكاميرا والجويستيك والدفع النفاث كلها تعمل. الخطوة التالية: الفصل 1 (المدار والثقب الدودي).'
+                  ? 'التحمت بمحطة إنديورانس وعبرت الثقب الدودي. الفصل 2 (كوكب المحيط) جاهز الآن.'
+                  : chapter === 2
+                    ? 'أشعلت الأعمدة الثلاث وأقلعت قبل الموجة. الفصل 3 (كوكب الجليد) قيد البناء.'
+                    : 'الحركة والكاميرا والجويستيك والدفع النفاث كلها تعمل. الخطوة التالية: الفصل 1 (المدار والثقب الدودي).'
               }
               onContinue={() => setCompleted(false)}
               onMenu={quitToMenu}

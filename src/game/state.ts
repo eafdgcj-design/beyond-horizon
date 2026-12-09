@@ -156,3 +156,30 @@ export function useHud(): HudState {
     () => hudSnapshot
   );
 }
+
+export interface OverlayState {
+  label: string | null;
+  action: (() => void) | null;
+}
+
+const overlayListeners = new Set<() => void>();
+let overlaySnapshot: OverlayState = { label: null, action: null };
+
+/** A single big tappable action for the current scene (retry, etc). Touch-first. */
+export function setOverlay(next: OverlayState) {
+  overlaySnapshot = next;
+  overlayListeners.forEach((l) => l());
+}
+
+export function useOverlay(): OverlayState {
+  return useSyncExternalStore(
+    (listener) => {
+      overlayListeners.add(listener);
+      return () => {
+        overlayListeners.delete(listener);
+      };
+    },
+    () => overlaySnapshot,
+    () => overlaySnapshot
+  );
+}
