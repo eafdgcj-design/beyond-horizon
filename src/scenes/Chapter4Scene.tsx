@@ -111,7 +111,7 @@ function Portal({ position, open }: { position: THREE.Vector3; open: boolean }) 
   );
 }
 
-function Lattice() {
+function Lattice({ offset, scale = 1 }: { offset?: [number, number, number]; scale?: number } = {}) {
   const geometry = useMemo(() => {
     const pts: number[] = [];
     const layers = [-60, -30, 0, 30, 60];
@@ -150,7 +150,7 @@ function Lattice() {
   );
 
   return (
-    <group>
+    <group position={offset} scale={scale}>
       <lineSegments geometry={geometry}>
         <lineBasicMaterial color="#5fd8ff" transparent opacity={0.22} />
       </lineSegments>
@@ -172,6 +172,8 @@ interface QuantumNode {
 export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
   const [phase, setPhase] = useState<'slingshot' | 'tesseract'>('slingshot');
   const [aligned, setAligned] = useState<boolean[]>([false, false, false, false]);
+  const [level, setLevel] = useState<1 | 2>(1);
+  const [chosen, setChosen] = useState<'send' | 'stay' | null>(null);
   const ship = useRef<ShipHandle | null>(null);
   const done = useRef(false);
   const hudTimer = useRef(0);
@@ -187,6 +189,11 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
     []
   );
   const corePos = useMemo(() => new THREE.Vector3(0, 0, -186), []);
+  const gatePos = useMemo(() => new THREE.Vector3(0, -62, -186), []);
+  const core2Pos = useMemo(() => new THREE.Vector3(0, -30, -252), []);
+  const sendPos = useMemo(() => new THREE.Vector3(-34, -30, -252), []);
+  const stayPos = useMemo(() => new THREE.Vector3(34, -30, -252), []);
+  const activeCore = level === 1 ? corePos : core2Pos;
   const allAligned = aligned.every(Boolean);
 
   useEffect(() => {
@@ -204,9 +211,15 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
     return () => audio.setAmbientLevel(0);
   }, []);
 
-  const finish = () => {
+  const finish = (ending: 'send' | 'stay') => {
     if (done.current) return;
     done.current = true;
+    setChosen(ending);
+    try {
+      localStorage.setItem('bh.ending.v1', ending);
+    } catch {
+      /* storage can be blocked; the ending still shows this session */
+    }
     audio.chime();
     addCredits(150);
     pushToast('+150');
@@ -232,6 +245,7 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
           hint: 'دفعة = محركات، فرامل = إبطاء · حاذِ الحلقة المتوهجة',
           prompt: distance < 26 ? 'دخول التيسراكت' : null,
           gravity: 0,
+          sticky: true,
         });
       }
       if (distance < 26 || (distance < 40 && consumeInteract())) {
@@ -266,25 +280,46 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
           pushToast('+15');
         }
       }
-    } else if (s.position.distanceTo(corePos) < 26) {
-      prompt = 'الإرسال النهائي';
-      if (consumeInteract()) finish();
+    } else if (level === 1) {
+      if (s.position.distanceTo(gatePos) < 26) {
+        prompt = 'انزل للمستوى الثاني';
+        if (consumeInteract()) {
+          setLevel(2);
+          audio.lock();
+          addCredits(30);
+          pushToast('+30', 'reward');
+        }
+      }
+    } else {
+      const dSend = s.position.distanceTo(sendPos);
+      const dStay = s.position.distanceTo(stayPos);
+      if (dSend < 22 && dSend <= dStay) {
+        prompt = 'ابعت الرسالة للأرض';
+        if (consumeInteract()) finish('send');
+      } else if (dStay < 22) {
+        prompt = 'ابقَ في التيسراكت';
+        if (consumeInteract()) finish('stay');
+      }
     }
 
     if (hudTimer.current > 0.14) {
       hudTimer.current = 0;
       const count = m.aligned.filter(Boolean).length;
-      setHud({
-        objective: m.aligned.every(Boolean)
-          ? 'أرسل البيانات من قلب التيسراكت — ' + s.position.distanceTo(corePos).toFixed(0) + ' م'
-          : 'حاذِ عقد البيانات الكمية — ' + count + ' من 4',
-        hint: 'العقد في طبقات مختلفة: لف المركبة بالجويستيك واصعد فوق أو تحت',
-        prompt,
-        gravity: 0,
-      });
+      const objective = !m.aligned.every(Boolean)
+        ? 'حاذِ عقد البيانات الكمية — ' + count + ' من 4'
+        : level === 1
+          ? 'انزل للحلقة السفلية — المستوى الثاني من التيسراكت (' + s.position.distanceTo(gatePos).toFixed(0) + ' م)'
+          : 'اقترب من أحد القرارين واضغط تفاعل: «ابعت الرسالة» أو «ابقَ»';
+      const hint = !m.aligned.every(Boolean)
+        ? 'العقد في طبقات مختلفة: لف المركبة بالجويستيك واصعد فوق أو تحت'
+        : level === 1
+          ? 'الحلقة المتوهجة تحتك في نفس المستوى — نزّل المركبة عليها'
+          : 'القرار النهائي: الرسالة بتوصل الأرض، والبقاء بيسيبك جوه التيسراكت';
+      setHud({ objective, hint, prompt, gravity: 0, sticky: true });
       (window as unknown as Record<string, unknown>).__bh = {
         phase: 'tesseract',
         aligned: [...m.aligned],
+        level,
         pos: { x: +s.position.x.toFixed(1), y: +s.position.y.toFixed(1), z: +s.position.z.toFixed(1) },
         coreDist: +s.position.distanceTo(corePos).toFixed(1),
       };
@@ -316,6 +351,45 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
               <pointLight color="#4fe0ff" intensity={aligned[i] ? 12 : 3} distance={40} />
             </group>
           ))}
+          <group position={gatePos}>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[9, 0.6, 10, 40]} />
+              <meshStandardMaterial
+                color={allAligned ? '#7ff2ff' : '#2b4652'}
+                emissive={allAligned ? '#4fe0ff' : '#102a34'}
+                emissiveIntensity={allAligned ? 3 : 0.4}
+              />
+            </mesh>
+            <pointLight color="#4fe0ff" intensity={allAligned ? 14 : 2} distance={70} />
+          </group>
+          {level === 2 && (
+            <group>
+              <Lattice offset={[0, -30, -252]} scale={0.7} />
+              <group position={core2Pos}>
+                <mesh>
+                  <icosahedronGeometry args={[6, 1]} />
+                  <meshStandardMaterial color="#fff2c4" emissive="#ffcf6a" emissiveIntensity={3} />
+                </mesh>
+                <pointLight color="#ffcf6a" intensity={22} distance={90} />
+              </group>
+              {[
+                { pos: sendPos, tone: '#7ff2ff', label: 'send' },
+                { pos: stayPos, tone: '#ff9ad6', label: 'stay' },
+              ].map((d) => (
+                <group key={d.label} position={d.pos}>
+                  <mesh position={[0, 4, 0]}>
+                    <boxGeometry args={[4, 10, 4]} />
+                    <meshStandardMaterial color="#1b2a36" emissive={d.tone} emissiveIntensity={0.9} />
+                  </mesh>
+                  <mesh position={[0, 10.4, 0]}>
+                    <octahedronGeometry args={[2.2, 0]} />
+                    <meshStandardMaterial color={d.tone} emissive={d.tone} emissiveIntensity={2.6} />
+                  </mesh>
+                  <pointLight color={d.tone} intensity={12} distance={50} position={[0, 8, 0]} />
+                </group>
+              ))}
+            </group>
+          )}
           <group position={corePos}>
             <mesh>
               <icosahedronGeometry args={[7, 1]} />
