@@ -9,7 +9,7 @@ export function ShopScreen({ onBack }: { onBack: () => void }) {
       <div className="safe-t flex items-center justify-between px-4 pb-2 pt-4">
         <div>
           <h2 className="text-[18px] font-black text-white">متجر المركبة والبدلة</h2>
-          <p className="mt-0.5 text-[11px] text-white/50">اجمع العملات من الحلقات والعقد واستخدمها هنا. الترقيات محفوظة على جهازك.</p>
+          <p className="mt-0.5 text-[11px] text-white/50">اجمع الخردة من السطوح وتتحوّل لعملات. الترقيات محفوظة على جهازك.</p>
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-full border border-amber-300/40 bg-amber-300/10 px-2.5 py-1 text-[11px] font-black text-amber-200">
