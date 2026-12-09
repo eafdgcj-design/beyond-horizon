@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { useHud } from '../game/state';
 
 function barColor(value: number) {
@@ -10,11 +11,11 @@ function Vital({ label, value, unit = '%', color }: { label: string; value: numb
   const pct = Math.max(0, Math.min(100, value));
   return (
     <div className="flex items-center gap-2">
-      <span className="w-14 text-[11px] font-semibold text-ice/80">{label}</span>
-      <div className="h-[7px] flex-1 overflow-hidden rounded-full bg-white/10">
+      <span className="w-12 text-[10px] font-semibold text-ice/80">{label}</span>
+      <div className="h-[6px] flex-1 overflow-hidden rounded-full bg-white/10">
         <div className="vital-bar h-full rounded-full" style={{ width: pct + '%', background: color ?? barColor(pct) }} />
       </div>
-      <span className="w-9 text-left text-[11px] font-bold tabular-nums text-white/85">
+      <span className="w-8 text-left text-[10px] font-bold tabular-nums text-white/85">
         {Math.round(value)}
         {unit}
       </span>
@@ -24,49 +25,88 @@ function Vital({ label, value, unit = '%', color }: { label: string; value: numb
 
 export function Hud({ onPause }: { onPause: () => void }) {
   const hud = useHud();
+  const [showObjective, setShowObjective] = useState(true);
+  const lastObjective = useRef('');
+  const timer = useRef<number | null>(null);
+
+  const flashObjective = () => {
+    setShowObjective(true);
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setShowObjective(false), 5200);
+  };
+
+  useEffect(() => {
+    if (hud.objective && hud.objective !== lastObjective.current) {
+      lastObjective.current = hud.objective;
+      flashObjective();
+    }
+    return undefined;
+  }, [hud.objective]);
+
+  useEffect(() => {
+    if (hud.hint && hud.objective) {
+      flashObjective();
+    }
+    return undefined;
+  }, [hud.hint]);
+
+  useEffect(() => () => {
+    if (timer.current) window.clearTimeout(timer.current);
+  }, []);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-30 select-none">
-      <div className="safe-t absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3">
-        <div className="glass w-[52%] max-w-[300px] rounded-2xl px-3 py-2.5">
-          <div className="flex flex-col gap-1.5">
+      {/* vitals */}
+      <div className="safe-t absolute right-2 top-0 w-[44%] max-w-[240px]">
+        <div className="glass mt-2 rounded-2xl px-2.5 py-2">
+          <div className="flex flex-col gap-1">
             <Vital label="الصحة" value={hud.health} />
             <Vital label="الأكسجين" value={hud.oxygen} color="linear-gradient(90deg,#4fb3ff,#9ad9ff)" />
             <Vital label="الوقود" value={hud.fuel} color="linear-gradient(90deg,#ff9a3c,#ffd08a)" />
           </div>
         </div>
-
-        <div className="flex flex-col items-end gap-2">
-          <div className="flex items-center gap-2">
-            <div className="glass rounded-xl px-2.5 py-1.5 text-center">
-              <div className="text-[9px] font-semibold text-ice/70">الجاذبية</div>
-              <div className="text-[13px] font-black leading-tight tabular-nums text-white">{hud.gravity.toFixed(2)}G</div>
-            </div>
-            <button
-              type="button"
-              onClick={onPause}
-              className="glass pointer-events-auto flex h-10 w-10 items-center justify-center rounded-xl text-[11px] text-white/90 active:scale-95"
-              aria-label="إيقاف مؤقت"
-            >
-              ❚❚
-            </button>
-          </div>
-          {hud.jet && (
-            <div className="pulse-soft rounded-lg bg-ice/20 px-2 py-1 text-[10px] font-bold text-ice">دفع نفاث</div>
-          )}
-        </div>
       </div>
 
-      <div className="absolute inset-x-0 top-[104px] flex justify-center px-4">
-        <div className="glass max-w-[420px] rounded-2xl px-3.5 py-2 text-center">
-          <div className="text-[13px] font-bold leading-snug text-white">{hud.objective}</div>
-          {hud.hint ? <div className="mt-0.5 text-[10.5px] text-ice/70">{hud.hint}</div> : null}
+      {/* gravity + pause */}
+      <div className="safe-t absolute left-2 top-0 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onPause}
+          className="glass pointer-events-auto mt-2 flex h-9 w-9 items-center justify-center rounded-xl text-[10px] text-white/90 active:scale-95"
+          aria-label="إيقاف مؤقت"
+        >
+          ❚❚
+        </button>
+        <div className="glass mt-2 rounded-xl px-2 py-1 text-center">
+          <div className="text-[8px] font-semibold leading-none text-ice/70">الجاذبية</div>
+          <div className="text-[12px] font-black leading-tight tabular-nums text-white">{hud.gravity.toFixed(2)}G</div>
         </div>
+        {hud.jet && (
+          <div className="pulse-soft mt-2 rounded-lg bg-ice/20 px-2 py-1 text-[9px] font-bold text-ice">دفع نفاث</div>
+        )}
       </div>
 
+      {/* objective strip: one compact line at the very top, auto-hides */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-2">
+        <button
+          type="button"
+          onClick={flashObjective}
+          className={
+            'pointer-events-auto mt-1 max-w-[64%] rounded-full border border-ice/25 bg-black/55 px-3 py-1 text-center backdrop-blur transition-opacity duration-300 ' +
+            (showObjective && hud.objective ? 'opacity-100' : 'pointer-events-none opacity-0')
+          }
+        >
+          <span className="block truncate text-[10.5px] font-bold leading-tight text-white">{hud.objective}</span>
+          {hud.hint ? (
+            <span className="block truncate text-[8.5px] leading-tight text-ice/60">{hud.hint}</span>
+          ) : null}
+        </button>
+      </div>
+
+      {/* interaction prompt: above the action buttons, never over the player */}
       {hud.prompt && (
-        <div className="absolute inset-x-0 bottom-[190px] flex justify-center px-4">
-          <div className="fade-up rounded-full border border-ice/40 bg-ice/15 px-4 py-1.5 text-[12px] font-bold text-ice backdrop-blur">
+        <div className="absolute bottom-[104px] left-1/2 -translate-x-1/2">
+          <div className="fade-up rounded-full border border-ice/40 bg-ice/20 px-3 py-1 text-[11px] font-bold text-ice backdrop-blur">
             {hud.prompt}
           </div>
         </div>
