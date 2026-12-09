@@ -38,7 +38,7 @@ export const CHAPTERS: ChapterDef[] = [
     title: 'الفصل 3: كوكب الجليد',
     subtitle: 'جاذبية خفيفة 0.80G',
     gravity: 0.8,
-    ready: false,
+    ready: true,
     brief: 'عاصفة ثلجية وقفزات عالية. أعد تشغيل جهاز الإرسال في المحطة المهجورة.',
   },
   {

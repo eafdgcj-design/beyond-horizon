@@ -13,6 +13,7 @@ import { TouchLook } from './components/TouchLook';
 import { Stage1Scene } from './scenes/Stage1Scene';
 import { Chapter1Scene } from './scenes/Chapter1Scene';
 import { Chapter2Scene } from './scenes/Chapter2Scene';
+import { Chapter3Scene } from './scenes/Chapter3Scene';
 import { appStore, setHud, useAppValue, useOverlay } from './game/state';
 import { QUALITY } from './game/quality';
 import { audio } from './systems/audio';
@@ -133,6 +134,7 @@ export default function App() {
                 {chapter === 0 && <Stage1Scene quality={quality} onComplete={() => setCompleted(true)} />}
                 {chapter === 1 && <Chapter1Scene quality={quality} onComplete={() => setCompleted(true)} />}
                 {chapter === 2 && <Chapter2Scene quality={quality} onComplete={() => setCompleted(true)} />}
+                {chapter === 3 && <Chapter3Scene quality={quality} onComplete={() => setCompleted(true)} />}
               </Suspense>
             </Canvas>
           </GraphicsBoundary>
@@ -171,13 +173,15 @@ export default function App() {
 
           {completed && !paused && !settingsOpen && (
             <CompletionCard
-              title={chapter === 1 ? 'أكملت الفصل 1' : chapter === 2 ? 'أكملت الفصل 2' : 'أكملت التدريب'}
+              title={chapter === 1 ? 'أكملت الفصل 1' : chapter === 2 ? 'أكملت الفصل 2' : chapter === 3 ? 'أكملت الفصل 3' : 'أكملت التدريب'}
               body={
                 chapter === 1
                   ? 'التحمت بمحطة إنديورانس وعبرت الثقب الدودي. الفصل 2 (كوكب المحيط) جاهز الآن.'
                   : chapter === 2
-                    ? 'أشعلت الأعمدة الثلاث وأقلعت قبل الموجة. الفصل 3 (كوكب الجليد) قيد البناء.'
-                    : 'الحركة والكاميرا والجويستيك والدفع النفاث كلها تعمل. الخطوة التالية: الفصل 1 (المدار والثقب الدودي).'
+                    ? 'أشعلت الأعمدة الثلاث وأقلعت قبل الموجة. الفصل 3 (كوكب الجليد) جاهز الآن.'
+                    : chapter === 3
+                      ? 'أعدت تشغيل جهاز الإرسال واستعدت الاتصال. الفصل 4 (غارغانتوا والتيسراكت) قيد البناء.'
+                      : 'الحركة والكاميرا والجويستيك والدفع النفاث كلها تعمل. الخطوة التالية: الفصل 1 (المدار والثقب الدودي).'
               }
               onContinue={() => setCompleted(false)}
               onMenu={quitToMenu}
