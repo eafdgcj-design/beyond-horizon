@@ -20,6 +20,7 @@ export function MainMenu(props: {
   onStart: () => void;
   onChapters: () => void;
   onSettings: () => void;
+  onShop: () => void;
 }) {
   const progress = useAppValue((s) => s.progress.completed);
   const hasProgress = progress.length > 0;
@@ -59,6 +60,13 @@ export function MainMenu(props: {
           className="w-full rounded-2xl border border-white/15 bg-white/5 py-3 text-[13.5px] font-bold text-white/90 active:scale-[0.99]"
         >
           اختيار الفصل
+        </button>
+        <button
+          type="button"
+          onClick={props.onShop}
+          className="w-full rounded-2xl border border-amber-300/30 bg-amber-300/10 py-2.5 text-[13px] font-bold text-amber-100 active:scale-[0.99]"
+        >
+          متجر الترقيات
         </button>
         <button
           type="button"

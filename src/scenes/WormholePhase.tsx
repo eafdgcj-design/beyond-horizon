@@ -5,6 +5,7 @@ import { consumeInteract, consumeLook, input, moveVector } from '../systems/inpu
 import { clamp, damp } from '../systems/physics';
 import { setHud, setOverlay } from '../game/state';
 import { audio } from '../systems/audio';
+import { addCredits } from '../game/progression';
 
 const TUNNEL_RADIUS = 26;
 const TUNNEL_LENGTH = 900;
@@ -229,6 +230,7 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
           }
         } else {
           audio.lock();
+          addCredits(2);
         }
       }
     }

@@ -9,6 +9,8 @@ import { completeChapter, setHud, type Quality } from '../game/state';
 import { terrainHeight } from '../systems/physics';
 import { addCollider, clearColliders } from '../systems/colliders';
 import { audio } from '../systems/audio';
+import { addCredits } from '../game/progression';
+import { pushToast } from '../game/toast';
 
 const STATION: [number, number] = [-6, -34];
 const NODE_SPOTS: [number, number][] = [
@@ -218,7 +220,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
   const [nodes, setNodes] = useState<boolean[]>([false, false, false]);
   const [generatorOn, setGeneratorOn] = useState(false);
   const [done, setDone] = useState(false);
-  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void } | null>(null);
+  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void; refill?: () => void } | null>(null);
   const mirror = useRef({ nodes: [false, false, false], generator: false, done: false });
   const hudTimer = useRef(0);
 
@@ -280,12 +282,24 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
     setDone(true);
     mirror.current.done = true;
     audio.chime();
+    addCredits(120);
+    pushToast('+120');
     completeChapter(3);
     onComplete();
   };
 
   const interactables = useMemo<Interactable[]>(() => {
     const list: Interactable[] = [];
+    list.push({
+      position: new THREE.Vector3(stationPos.x + 6, stationPos.y, stationPos.z + 2),
+      label: 'تعبئة أكسجين ووقود',
+      radius: 3.6,
+      onInteract: () => {
+        playerApi.current?.refill?.();
+        audio.chime();
+        pushToast('تعبئة كاملة');
+      },
+    });
     nodePositions.forEach((pos, i) => {
       if (nodes[i]) return;
       list.push({
@@ -297,6 +311,8 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
           mirror.current.nodes = mirror.current.nodes.map((v, idx) => (idx === i ? true : v));
           setNodes((prev) => prev.map((v, idx) => (idx === i ? true : v)));
           audio.lock();
+          addCredits(15);
+          pushToast('+15');
         },
       });
     });
@@ -309,6 +325,8 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
           mirror.current.generator = true;
           setGeneratorOn(true);
           audio.chime();
+          addCredits(20);
+          pushToast('+20');
         },
       });
     }
@@ -321,7 +339,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       });
     }
     return list;
-  }, [allNodes, consolePos, done, generatorOn, generatorPos, nodePositions, nodes]);
+  }, [allNodes, consolePos, done, generatorOn, generatorPos, nodePositions, nodes, stationPos]);
 
   return (
     <>

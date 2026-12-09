@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type Quality = 'high' | 'medium' | 'low';
-export type Screen = 'menu' | 'chapters' | 'settings' | 'playing';
+export type Screen = 'menu' | 'chapters' | 'settings' | 'playing' | 'shop';
 
 export interface Settings {
   quality: Quality;

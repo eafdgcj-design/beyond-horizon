@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useHud } from '../game/state';
+import { useToasts } from '../game/toast';
 
 function barColor(value: number) {
   if (value > 55) return 'linear-gradient(90deg,#37e0a2,#8ff0d0)';
@@ -25,6 +26,7 @@ function Vital({ label, value, unit = '%', color }: { label: string; value: numb
 
 export function Hud({ onPause }: { onPause: () => void }) {
   const hud = useHud();
+  const toasts = useToasts();
   const [showObjective, setShowObjective] = useState(true);
   const lastObjective = useRef('');
   const timer = useRef<number | null>(null);
@@ -101,6 +103,21 @@ export function Hud({ onPause }: { onPause: () => void }) {
             <span className="block truncate text-[8.5px] leading-tight text-ice/60">{hud.hint}</span>
           ) : null}
         </button>
+      </div>
+
+      {/* reward / damage feedback numbers */}
+      <div className="absolute left-1/2 top-[42%] flex -translate-x-1/2 flex-col items-center gap-1">
+        {toasts.map((t) => (
+          <span
+            key={t.id}
+            className={
+              'fade-up rounded-full px-2.5 py-0.5 text-[13px] font-black ' +
+              (t.tone === 'danger' ? 'bg-red-500/25 text-red-200' : 'bg-amber-300/20 text-amber-200')
+            }
+          >
+            {t.text}
+          </span>
+        ))}
       </div>
 
       {/* interaction prompt: above the action buttons, never over the player */}

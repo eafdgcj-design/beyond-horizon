@@ -3,6 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MainMenu } from './ui/MainMenu';
 import { ChapterSelect } from './ui/ChapterSelect';
+import { ShopScreen } from './ui/ShopScreen';
 import { SettingsPanel } from './ui/SettingsPanel';
 import { PauseMenu } from './ui/PauseMenu';
 import { CompletionCard } from './ui/CompletionCard';
@@ -118,8 +119,11 @@ export default function App() {
           onStart={() => startChapter(0)}
           onChapters={() => appStore.set({ screen: 'chapters' })}
           onSettings={() => setSettingsOpen(true)}
+          onShop={() => appStore.set({ screen: 'shop' })}
         />
       )}
+
+      {screen === 'shop' && <ShopScreen onBack={() => appStore.set({ screen: 'menu' })} />}
 
       {screen === 'chapters' && (
         <ChapterSelect onSelect={(id) => startChapter(id)} onBack={() => appStore.set({ screen: 'menu' })} />
@@ -185,13 +189,13 @@ export default function App() {
               title={chapter === 1 ? 'أكملت الفصل 1' : chapter === 2 ? 'أكملت الفصل 2' : chapter === 3 ? 'أكملت الفصل 3' : chapter === 4 ? 'المهمة اكتملت' : 'أكملت التدريب'}
               body={
                 chapter === 1
-                  ? 'التحمت بمحطة إنديورانس وعبرت الثقب الدودي. الفصل 2 (كوكب المحيط) جاهز الآن.'
+                  ? 'التحمت بمحطة إنديورانس وعبرت الثقب الدودي.\n\nرسالة من الأرض: «أبي، الإشارة بتاعتك وصلت. كمّل.»'
                   : chapter === 2
-                    ? 'أشعلت الأعمدة الثلاث وأقلعت قبل الموجة. الفصل 3 (كوكب الجليد) جاهز الآن.'
+                    ? 'أشعلت الأعمدة الثلاث وأقلعت قبل الموجة.\n\nمورف: «الوقت هنا بيكلفنا سنين. اتحرك.»'
                     : chapter === 3
-                      ? 'أعدت تشغيل جهاز الإرسال واستعدت الاتصال. الفصل 4 (غارغانتوا والتيسراكت) جاهز الآن.'
+                      ? 'أعدت تشغيل جهاز الإرسال واستعدت الاتصال.\n\nرسالة من الأرض: «٢٣ سنة عدّت. أنا كبرت، وانت لسه بتحاول.»'
                       : chapter === 4
-                        ? 'عبرت أفق الحدث، ودخلت التيسراكت، وحاذيت العقد الكمية الأربع، وأرسلت البيانات. عُدت إلى الأرض: المهمة اكتملت.'
+                        ? 'عبرت أفق الحدث، ودخلت التيسراكت، وحاذيت العقد الكمية الأربع، وأرسلت البيانات.\n\n«المعادلة اللي بعتها أنقذت الأرض. شكرًا يا أبي.»'
                         : 'الحركة والكاميرا والجويستيك والدفع النفاث كلها تعمل. الخطوة التالية: الفصل 1 (المدار والثقب الدودي).'
               }
               onContinue={() => setCompleted(false)}

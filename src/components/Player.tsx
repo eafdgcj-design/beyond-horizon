@@ -16,6 +16,8 @@ import { audio } from '../systems/audio';
 import { consumeInteract, consumeLook, input, moveVector } from '../systems/input';
 import { appStore, setHud } from '../game/state';
 import { telemetry } from '../game/telemetry';
+import { addCredits, playerStats } from '../game/progression';
+import { pushToast } from '../game/toast';
 
 export interface Interactable {
   position: THREE.Vector3;
@@ -34,6 +36,7 @@ interface PlayerProps {
     position: THREE.Vector3;
     damage: (amount: number) => void;
     teleport: (x: number, z: number) => void;
+    refill: () => void;
   }) => void;
 }
 
@@ -61,9 +64,14 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
   const grounded = useRef(true);
   const camYaw = useRef(0);
   const camPitch = useRef(0.2);
-  const fuel = useRef(PLAYER.maxFuel);
-  const oxygen = useRef(PLAYER.maxOxygen);
-  const health = useRef(PLAYER.maxHealth);
+  const stats = useRef(playerStats());
+  const fuel = useRef(stats.current.maxFuel);
+  const oxygen = useRef(stats.current.maxOxygen);
+  const health = useRef(stats.current.maxHealth);
+  const shake = useRef(0);
+  const o2Starving = useRef(0);
+  const checkpoint = useRef(new THREE.Vector3(spawn[0], terrainHeight(spawn[0], spawn[2]), spawn[2]));
+  const checkpointTimer = useRef(0);
   const prevJump = useRef(false);
   const jumpHold = useRef(0);
   const facing = useRef(Math.PI);
@@ -93,7 +101,15 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
     const api = {
       position: pos,
       damage: (amount: number) => {
-        health.current = Math.max(0, health.current - amount);
+        const dealt = Math.max(1, Math.round(amount * stats.current.damageMult));
+        health.current = Math.max(0, health.current - dealt);
+        shake.current = Math.min(0.55, shake.current + 0.32);
+        pushToast('-' + dealt, 'danger');
+        audio.rumble();
+      },
+      refill: () => {
+        oxygen.current = stats.current.maxOxygen;
+        fuel.current = stats.current.maxFuel;
       },
       teleport: (x: number, z: number) => {
         pos.set(x, terrainHeight(x, z) + 0.1, z);
@@ -116,7 +132,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
 
     const sprinting = input.sprint && inputLen > 0.25;
     sprintingRef.current = sprinting;
-    const maxSpeed = sprinting ? PLAYER.runSpeed : PLAYER.walkSpeed;
+    const maxSpeed = (sprinting ? PLAYER.runSpeed : PLAYER.walkSpeed) * stats.current.speedMult;
     const targetSpeed = maxSpeed * inputLen;
     const accel = grounded.current ? PLAYER.accel : PLAYER.airAccel;
     vel.x = damp(vel.x, tmp.wish.x * targetSpeed, accel, dt);
@@ -163,9 +179,31 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       grounded.current = false;
     }
 
-    if (grounded.current) fuel.current = Math.min(PLAYER.maxFuel, fuel.current + 9 * dt);
-    if (vacuum) oxygen.current = Math.max(0, oxygen.current - 0.9 * dt);
-    else oxygen.current = Math.min(PLAYER.maxOxygen, oxygen.current + 6 * dt);
+    if (grounded.current) fuel.current = Math.min(stats.current.maxFuel, fuel.current + 9 * dt);
+    if (vacuum) {
+      let drain = 1.5;
+      if (sprinting) drain += 1.1;
+      if (jetting) drain += 1.6;
+      oxygen.current = Math.max(0, oxygen.current - drain * dt);
+      if (oxygen.current <= 0) {
+        o2Starving.current += dt;
+        if (o2Starving.current > 1.4) {
+          o2Starving.current = 0;
+          const dealt = Math.max(1, Math.round(7 * stats.current.damageMult));
+          health.current = Math.max(0, health.current - dealt);
+          shake.current = Math.min(0.5, shake.current + 0.22);
+          pushToast('نفاد الأكسجين', 'danger');
+        }
+      }
+    } else {
+      oxygen.current = Math.min(stats.current.maxOxygen, oxygen.current + 6 * dt);
+    }
+
+    checkpointTimer.current += dt;
+    if (grounded.current && health.current > 45 && checkpointTimer.current > 6) {
+      checkpointTimer.current = 0;
+      checkpoint.current.copy(pos);
+    }
 
     const horizontalSpeed = Math.hypot(vel.x, vel.z);
 
@@ -210,10 +248,12 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
     }
 
     if (health.current <= 0) {
-      health.current = PLAYER.maxHealth;
-      oxygen.current = PLAYER.maxOxygen;
-      fuel.current = PLAYER.maxFuel;
-      pos.set(spawn[0], terrainHeight(spawn[0], spawn[2]) + 0.1, spawn[2]);
+      health.current = stats.current.maxHealth;
+      oxygen.current = stats.current.maxOxygen;
+      fuel.current = stats.current.maxFuel;
+      pos.copy(checkpoint.current);
+      pos.y = terrainHeight(pos.x, pos.z) + 0.1;
+      pushToast('عدت لآخر نقطة تحقق', 'danger');
       vel.set(0, 0, 0);
       camInit.current = false;
       audio.rumble();
@@ -251,6 +291,12 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       camSmooth.lerp(tmp.camTarget, 1 - Math.exp(-14 * Math.min(delta, 0.1)));
     }
     camera.position.copy(camSmooth);
+    if (shake.current > 0.001) {
+      shake.current = Math.max(0, shake.current - Math.min(delta, 0.05) * 1.6);
+      camera.position.x += (Math.random() - 0.5) * shake.current;
+      camera.position.y += (Math.random() - 0.5) * shake.current;
+      camera.position.z += (Math.random() - 0.5) * shake.current;
+    }
     tmp.lookAt.copy(tmp.pivot).addScaledVector(tmp.right, 0.46).addScaledVector(tmp.forward, 1.25);
     camera.lookAt(tmp.lookAt);
 

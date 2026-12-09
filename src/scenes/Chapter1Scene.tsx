@@ -9,6 +9,7 @@ import { QUALITY } from '../game/quality';
 import { completeChapter, setHud, type Quality } from '../game/state';
 import { consumeInteract } from '../systems/input';
 import { audio } from '../systems/audio';
+import { addCredits } from '../game/progression';
 
 const STATION_POS = new THREE.Vector3(0, 0, -140);
 const PORT_LOCAL = new THREE.Vector3(0, 0, 24);
@@ -174,6 +175,7 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
         <WormholePhase
           onComplete={() => {
             completeChapter(1);
+            addCredits(120);
             onComplete();
           }}
         />

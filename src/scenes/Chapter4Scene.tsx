@@ -8,6 +8,8 @@ import { QUALITY } from '../game/quality';
 import { completeChapter, setHud, type Quality } from '../game/state';
 import { consumeInteract } from '../systems/input';
 import { audio } from '../systems/audio';
+import { addCredits } from '../game/progression';
+import { pushToast } from '../game/toast';
 
 const PORTAL = new THREE.Vector3(0, 0, -170);
 
@@ -206,6 +208,8 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
     if (done.current) return;
     done.current = true;
     audio.chime();
+    addCredits(150);
+    pushToast('+150');
     completeChapter(4);
     onComplete();
   };
@@ -258,6 +262,8 @@ export function Chapter4Scene({ quality, onComplete }: { quality: Quality; onCom
           m.aligned = m.aligned.map((v, i) => (i === best ? true : v));
           setAligned([...m.aligned]);
           audio.lock();
+          addCredits(15);
+          pushToast('+15');
         }
       }
     } else if (s.position.distanceTo(corePos) < 26) {

@@ -10,6 +10,8 @@ import { completeChapter, setHud, type Quality } from '../game/state';
 import { terrainHeight } from '../systems/physics';
 import { addCollider, clearColliders } from '../systems/colliders';
 import { audio } from '../systems/audio';
+import { addCredits } from '../game/progression';
+import { pushToast } from '../game/toast';
 
 const WATER_LEVEL = 0.6;
 
@@ -246,7 +248,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
   const waveTimer = useRef(0);
   const waveActive = useRef(true);
   const waveHit = useRef(false);
-  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void } | null>(null);
+  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void; refill?: () => void } | null>(null);
   const hudTimer = useRef(0);
   const lastHint = useRef('');
   // Mirrors of the puzzle state, so the HUD frame loop never reads a stale closure.
@@ -330,12 +332,24 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
     if (done) return;
     setDone(true);
     audio.chime();
+    addCredits(120);
+    pushToast('+120');
     completeChapter(2);
     onComplete();
   };
 
   const interactables = useMemo<Interactable[]>(() => {
     const list: Interactable[] = [];
+    list.push({
+      position: new THREE.Vector3(vehiclePosition.x + 4, vehiclePosition.y, vehiclePosition.z),
+      label: 'تعبئة أكسجين ووقود',
+      radius: 3.6,
+      onInteract: () => {
+        playerApi.current?.refill?.();
+        audio.chime();
+        pushToast('تعبئة كاملة');
+      },
+    });
     if (!boxFound) {
       list.push({
         position: blackBoxPosition,
@@ -364,6 +378,8 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
               const next = [...prev];
               next[i] = true;
               audio.lock();
+              addCredits(15);
+              pushToast('+15');
               return next;
             });
           },
