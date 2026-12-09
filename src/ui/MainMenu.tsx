@@ -1,6 +1,11 @@
 import { CHAPTERS } from '../game/chapters';
 import { useAppValue } from '../game/state';
 
+/** Build stamp injected by the build (see vite.config.ts) so a stale cache is obvious. */
+export const buildVersion =
+  (typeof document !== 'undefined' && document.querySelector('meta[name="bh-version"]')?.getAttribute('content')) ||
+  'dev';
+
 function Starfield() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -66,6 +71,21 @@ export function MainMenu(props: {
           نسخة قيد البناء: التدريب متاح الآن، والفصول الأربعة تُضاف تدريجيًا.
           {hasProgress ? ` تقدّمك محفوظ (${nextChapter === 0 ? 'التدريب مكتمل' : 'جاهز'}).` : ''}
         </p>
+        <div className="flex items-center justify-center gap-2 pt-1">
+          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9.5px] font-bold text-white/45">
+            نسخة {buildVersion}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const url = window.location.pathname + '?v=' + Date.now();
+              window.location.replace(url);
+            }}
+            className="rounded-full border border-ice/30 bg-ice/10 px-2.5 py-0.5 text-[9.5px] font-bold text-ice/80 active:scale-95"
+          >
+            تحديث اللعبة
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -26,10 +26,13 @@
           fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
             .then(function (r) { return r.json(); })
             .then(function (d) {
-              if (d && d.version && d.version !== mine) {
-                reloading = true;
-                location.reload();
-              }
+              if (!d || !d.version || d.version === mine) return;
+              var key = 'bh-reload-at';
+              var last = Number(window.sessionStorage.getItem(key) || 0);
+              if (Date.now() - last < 20000) return;
+              window.sessionStorage.setItem(key, String(Date.now()));
+              reloading = true;
+              location.replace(location.pathname + '?v=' + Date.now());
             })
             .catch(function () {});
         }
