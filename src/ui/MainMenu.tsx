@@ -68,7 +68,7 @@ export function MainMenu(props: {
           الإعدادات
         </button>
         <p className="pt-1 text-center text-[10px] leading-relaxed text-white/35">
-          نسخة قيد البناء: التدريب متاح الآن، والفصول الأربعة تُضاف تدريجيًا.
+          التدريب والفصول الأربعة متاحة من شاشة «اختيار الفصل». التقدّم والجودة والصوت محفوظين على جهازك.
           {hasProgress ? ` تقدّمك محفوظ (${nextChapter === 0 ? 'التدريب مكتمل' : 'جاهز'}).` : ''}
         </p>
         <div className="flex items-center justify-center gap-2 pt-1">
