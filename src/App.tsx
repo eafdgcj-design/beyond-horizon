@@ -1,0 +1,157 @@
+import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import { MainMenu } from './ui/MainMenu';
+import { ChapterSelect } from './ui/ChapterSelect';
+import { SettingsPanel } from './ui/SettingsPanel';
+import { PauseMenu } from './ui/PauseMenu';
+import { CompletionCard } from './ui/CompletionCard';
+import { Hud } from './components/Hud';
+import { Joystick } from './components/Joystick';
+import { ActionButtons } from './components/ActionButtons';
+import { TouchLook } from './components/TouchLook';
+import { Stage1Scene } from './scenes/Stage1Scene';
+import { appStore, setHud, useAppValue } from './game/state';
+import { QUALITY } from './game/quality';
+import { audio } from './systems/audio';
+import { attachKeyboard, resetInput } from './systems/input';
+
+class GraphicsBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  state = { error: null as string | null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error: error.message };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#05080f] p-6 text-center">
+          <div className="text-[16px] font-black text-white">تعذّر تشغيل الرسوميات ثلاثية الأبعاد</div>
+          <p className="max-w-[300px] text-[12px] leading-relaxed text-white/60">
+            جرّب متصفح كروم محدّث على أندرويد، وتأكد من تفعيل تسريع الرسوميات. لو المشكلة مستمرة أبلغني.
+          </p>
+          <code className="max-w-[320px] break-words rounded bg-white/5 p-2 text-[9px] text-white/35">
+            {this.state.error}
+          </code>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function App() {
+  const screen = useAppValue((s) => s.screen);
+  const paused = useAppValue((s) => s.paused);
+  const chapter = useAppValue((s) => s.chapter);
+  const quality = useAppValue((s) => s.settings.quality);
+  const muted = useAppValue((s) => s.settings.muted);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [completed, setCompleted] = useState(false);
+
+  useEffect(() => {
+    attachKeyboard();
+  }, []);
+
+  useEffect(() => {
+    audio.setMuted(muted);
+  }, [muted]);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' && appStore.get().screen === 'playing') {
+        appStore.set({ paused: true });
+        resetInput();
+      }
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, []);
+
+  const startChapter = (id: number) => {
+    audio.init();
+    audio.setMuted(appStore.get().settings.muted);
+    resetInput();
+    setCompleted(false);
+    setSettingsOpen(false);
+    setHud({ objective: '', hint: '', prompt: null });
+    appStore.set({ screen: 'playing', chapter: id, paused: false });
+  };
+
+  const quitToMenu = () => {
+    resetInput();
+    setSettingsOpen(false);
+    setCompleted(false);
+    appStore.set({ screen: 'menu', chapter: null, paused: false });
+  };
+
+  return (
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-void font-cairo no-select">
+      {screen === 'menu' && (
+        <MainMenu
+          onStart={() => startChapter(0)}
+          onChapters={() => appStore.set({ screen: 'chapters' })}
+          onSettings={() => setSettingsOpen(true)}
+        />
+      )}
+
+      {screen === 'chapters' && (
+        <ChapterSelect onSelect={(id) => startChapter(id)} onBack={() => appStore.set({ screen: 'menu' })} />
+      )}
+
+      {screen === 'playing' && (
+        <div className="absolute inset-0">
+          <GraphicsBoundary>
+            <Canvas
+              dpr={QUALITY[quality].dpr}
+              shadows
+              gl={{ antialias: false, powerPreference: 'high-performance', alpha: false }}
+              camera={{ fov: 62, near: 0.1, far: 900, position: [0, 4, 14] }}
+              onCreated={({ gl }) => {
+                gl.toneMapping = THREE.ACESFilmicToneMapping;
+                gl.toneMappingExposure = 1.08;
+              }}
+            >
+              <Suspense fallback={null}>
+                {chapter === 0 ? (
+                  <Stage1Scene quality={quality} onComplete={() => setCompleted(true)} />
+                ) : null}
+              </Suspense>
+            </Canvas>
+          </GraphicsBoundary>
+
+          <TouchLook />
+          <Hud
+            onPause={() => {
+              appStore.set({ paused: true });
+              resetInput();
+            }}
+          />
+          <div className="safe-b pointer-events-none absolute inset-0 z-20">
+            <div className="absolute bottom-4 left-4">
+              <Joystick />
+            </div>
+            <div className="absolute bottom-4 right-4">
+              <ActionButtons />
+            </div>
+          </div>
+
+          {paused && !settingsOpen && (
+            <PauseMenu
+              onResume={() => appStore.set({ paused: false })}
+              onSettings={() => setSettingsOpen(true)}
+              onQuit={quitToMenu}
+            />
+          )}
+
+          {completed && !paused && !settingsOpen && (
+            <CompletionCard onContinue={() => setCompleted(false)} onMenu={quitToMenu} />
+          )}
+        </div>
+      )}
+
+      {settingsOpen && <SettingsPanel onBack={() => setSettingsOpen(false)} />}
+    </div>
+  );
+}

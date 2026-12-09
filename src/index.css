@@ -1,0 +1,69 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: #04070f;
+  color: #e8f1ff;
+}
+
+body {
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.glass {
+  background: linear-gradient(180deg, rgba(10, 18, 32, 0.82), rgba(6, 10, 20, 0.7));
+  border: 1px solid rgba(143, 215, 255, 0.18);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(10px);
+}
+
+.vital-bar {
+  transition: width 0.25s ease-out;
+}
+
+@keyframes softPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+.pulse-soft {
+  animation: softPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.fade-up {
+  animation: fadeUp 0.35s ease-out both;
+}
+
+.safe-t {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-b {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+input[type='range'] {
+  accent-color: #8fd7ff;
+}

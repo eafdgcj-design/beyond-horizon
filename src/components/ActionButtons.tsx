@@ -1,0 +1,80 @@
+import { useState } from 'react';
+import { input } from '../systems/input';
+
+function ActionButton(props: {
+  label: string;
+  sub?: string;
+  active?: boolean;
+  size?: number;
+  onDown: () => void;
+  onUp?: () => void;
+}) {
+  const { label, sub, active, size = 66, onDown, onUp } = props;
+  return (
+    <button
+      type="button"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+        onDown();
+      }}
+      onPointerUp={(e) => {
+        e.stopPropagation();
+        onUp?.();
+      }}
+      onPointerCancel={() => onUp?.()}
+      onContextMenu={(e) => e.preventDefault()}
+      className={
+        'pointer-events-auto flex touch-none select-none flex-col items-center justify-center rounded-full border text-center font-extrabold leading-tight transition-transform active:scale-95 ' +
+        (active ? 'border-ice/70 bg-ice/30 text-white' : 'border-white/25 bg-black/35 text-white/90')
+      }
+      style={{ width: size, height: size, backdropFilter: 'blur(6px)' }}
+    >
+      <span style={{ fontSize: size > 60 ? 12.5 : 11 }}>{label}</span>
+      {sub ? <span className="mt-0.5 text-[8.5px] font-semibold text-white/60">{sub}</span> : null}
+    </button>
+  );
+}
+
+export function ActionButtons() {
+  const [sprint, setSprint] = useState(false);
+  const [jet, setJet] = useState(false);
+
+  return (
+    <div className="pointer-events-none flex flex-col items-end gap-2.5">
+      <ActionButton
+        label="تفاعل"
+        sub="E"
+        size={56}
+        onDown={() => {
+          input.interactQueued = true;
+        }}
+      />
+      <div className="flex items-end gap-2.5">
+        <ActionButton
+          label="جري"
+          active={sprint}
+          onDown={() => {
+            const next = !sprint;
+            setSprint(next);
+            input.sprint = next;
+          }}
+        />
+        <ActionButton
+          label="قفز"
+          sub="مطوّل = دفع نفاث"
+          active={jet}
+          size={78}
+          onDown={() => {
+            input.jumpHeld = true;
+            setJet(true);
+          }}
+          onUp={() => {
+            input.jumpHeld = false;
+            setJet(false);
+          }}
+        />
+      </div>
+    </div>
+  );
+}

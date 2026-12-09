@@ -1,0 +1,272 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { Astronaut, type AstronautHandle } from './Astronaut';
+import { colliders } from '../systems/colliders';
+import {
+  PLAYER,
+  clamp,
+  damp,
+  fuelBurnPerSecond,
+  gravityAccel,
+  jumpVelocity,
+  terrainHeight,
+} from '../systems/physics';
+import { audio } from '../systems/audio';
+import { consumeInteract, consumeLook, input, moveVector } from '../systems/input';
+import { appStore, setHud } from '../game/state';
+import { telemetry } from '../game/telemetry';
+
+export interface Interactable {
+  position: THREE.Vector3;
+  label: string;
+  radius?: number;
+  onInteract: () => void;
+}
+
+interface PlayerProps {
+  gravity: number;
+  vacuum?: boolean;
+  spawn?: [number, number, number];
+  interactable?: Interactable | null;
+  onReady?: (api: { position: THREE.Vector3 }) => void;
+}
+
+declare global {
+  interface Window {
+    __bh?: Record<string, unknown>;
+  }
+}
+
+const MAX_FRAME_TIME = 0.25;
+const FIXED_STEP = 1 / 60;
+
+export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactable, onReady }: PlayerProps) {
+  const { camera, gl } = useThree();
+  const body = useRef<THREE.Group>(null);
+  const astronaut = useRef<AstronautHandle>(null);
+
+  const posRef = useRef<THREE.Vector3 | null>(null);
+  if (!posRef.current) {
+    posRef.current = new THREE.Vector3(spawn[0], terrainHeight(spawn[0], spawn[2]), spawn[2]);
+  }
+  const pos = posRef.current;
+
+  const vel = useMemo(() => new THREE.Vector3(), []);
+  const grounded = useRef(true);
+  const camYaw = useRef(0);
+  const camPitch = useRef(0.2);
+  const fuel = useRef(PLAYER.maxFuel);
+  const oxygen = useRef(PLAYER.maxOxygen);
+  const health = useRef(PLAYER.maxHealth);
+  const prevJump = useRef(false);
+  const jumpHold = useRef(0);
+  const facing = useRef(Math.PI);
+  const stepAccum = useRef(0);
+  const camSmooth = useMemo(() => new THREE.Vector3(), []);
+  const camInit = useRef(false);
+  const hudTimer = useRef(0);
+  const fpsSmooth = useRef(60);
+  const sprintingRef = useRef(false);
+  const jettingRef = useRef(false);
+
+  const tmp = useMemo(
+    () => ({
+      forward: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      wish: new THREE.Vector3(),
+      pivot: new THREE.Vector3(),
+      camTarget: new THREE.Vector3(),
+      lookAt: new THREE.Vector3(),
+      rayDir: new THREE.Vector3(),
+      ray: new THREE.Raycaster(),
+    }),
+    []
+  );
+
+  useEffect(() => {
+    onReady?.({ position: pos });
+  }, [onReady, pos]);
+
+  /** One fixed physics step: movement, gravity, jetpack, ground contact. */
+  const stepPhysics = (dt: number) => {
+    const mv = moveVector();
+    const inputLen = Math.min(1, Math.hypot(mv.x, mv.y));
+    tmp.forward.set(-Math.sin(camYaw.current), 0, -Math.cos(camYaw.current));
+    tmp.right.set(Math.cos(camYaw.current), 0, -Math.sin(camYaw.current));
+    tmp.wish.set(0, 0, 0).addScaledVector(tmp.forward, mv.y).addScaledVector(tmp.right, mv.x);
+    if (tmp.wish.lengthSq() > 0.0001) tmp.wish.normalize();
+
+    const sprinting = input.sprint && inputLen > 0.25;
+    sprintingRef.current = sprinting;
+    const maxSpeed = sprinting ? PLAYER.runSpeed : PLAYER.walkSpeed;
+    const targetSpeed = maxSpeed * inputLen;
+    const accel = grounded.current ? PLAYER.accel : PLAYER.airAccel;
+    vel.x = damp(vel.x, tmp.wish.x * targetSpeed, accel, dt);
+    vel.z = damp(vel.z, tmp.wish.z * targetSpeed, accel, dt);
+
+    vel.y -= gravityAccel(gravity) * dt;
+
+    const jumpEdge = input.jumpHeld && !prevJump.current;
+    if (jumpEdge && grounded.current) {
+      vel.y = jumpVelocity();
+      grounded.current = false;
+      jumpHold.current = 0;
+      telemetry.jumps += 1;
+      audio.footstep(0.45);
+    }
+
+    if (input.jumpHeld && !grounded.current) jumpHold.current += dt;
+    else if (grounded.current) jumpHold.current = 0;
+
+    const jetting = input.jumpHeld && !grounded.current && jumpHold.current > 0.14 && fuel.current > 0.5;
+    jettingRef.current = jetting;
+    if (jetting) {
+      vel.y = Math.min(vel.y + PLAYER.jetAccel * dt, 4.4);
+      fuel.current = Math.max(0, fuel.current - fuelBurnPerSecond(gravity) * dt);
+      telemetry.jetSeconds += dt;
+    }
+    prevJump.current = input.jumpHeld;
+
+    pos.x = clamp(pos.x + vel.x * dt, -88, 88);
+    pos.z = clamp(pos.z + vel.z * dt, -88, 88);
+    pos.y += vel.y * dt;
+
+    const groundY = terrainHeight(pos.x, pos.z);
+    if (pos.y <= groundY) {
+      pos.y = groundY;
+      if (vel.y < 0) vel.y = 0;
+      grounded.current = true;
+    } else if (pos.y - groundY < 0.32 && vel.y <= 0) {
+      // Snap down small drops so running downhill stays grounded.
+      pos.y = groundY;
+      vel.y = 0;
+      grounded.current = true;
+    } else {
+      grounded.current = false;
+    }
+
+    if (grounded.current) fuel.current = Math.min(PLAYER.maxFuel, fuel.current + 9 * dt);
+    if (vacuum) oxygen.current = Math.max(0, oxygen.current - 0.9 * dt);
+    else oxygen.current = Math.min(PLAYER.maxOxygen, oxygen.current + 6 * dt);
+
+    const horizontalSpeed = Math.hypot(vel.x, vel.z);
+
+    if (tmp.wish.lengthSq() > 0.0001 && inputLen > 0.15) {
+      const target = Math.atan2(tmp.wish.x, tmp.wish.z);
+      let diff = target - facing.current;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      facing.current += diff * Math.min(1, dt * 12);
+    }
+
+    if (sprinting && grounded.current) telemetry.sprintDistance += horizontalSpeed * dt;
+
+    if (grounded.current && horizontalSpeed > 0.6) {
+      stepAccum.current += horizontalSpeed * dt;
+      if (stepAccum.current > 1.85) {
+        stepAccum.current = 0;
+        audio.footstep(0.55 + 0.45 * Math.min(1, horizontalSpeed / PLAYER.runSpeed));
+      }
+    }
+  };
+
+  useFrame((_, delta) => {
+    const settings = appStore.get().settings;
+
+    const look = consumeLook();
+    camYaw.current -= look.dx * 0.0034 * settings.lookSensitivity;
+    camPitch.current = clamp(camPitch.current + look.dy * 0.0026 * settings.lookSensitivity, -0.42, 1.02);
+
+    let remaining = Math.min(delta, MAX_FRAME_TIME);
+    let guard = 0;
+    while (remaining > 0.0001 && guard < 24) {
+      const h = Math.min(remaining, FIXED_STEP);
+      stepPhysics(h);
+      remaining -= h;
+      guard += 1;
+    }
+
+    if (body.current) {
+      body.current.position.copy(pos);
+      body.current.rotation.y = facing.current;
+    }
+
+    const horizontalSpeed = Math.hypot(vel.x, vel.z);
+    astronaut.current?.animate({
+      speed: horizontalSpeed,
+      maxSpeed: PLAYER.runSpeed,
+      grounded: grounded.current,
+      jetting: jettingRef.current,
+      dt: Math.min(delta, 0.1),
+    });
+    audio.setJet(jettingRef.current);
+
+    tmp.pivot.set(pos.x, pos.y + PLAYER.eyeHeight - 0.15, pos.z);
+    const cp = Math.cos(camPitch.current);
+    const sp = Math.sin(camPitch.current);
+    const dist = 5.15;
+    tmp.rayDir.set(Math.sin(camYaw.current) * cp, sp, Math.cos(camYaw.current) * cp).normalize();
+
+    let finalDist = dist;
+    tmp.ray.set(tmp.pivot, tmp.rayDir);
+    tmp.ray.far = dist + 0.8;
+    const hits = tmp.ray.intersectObjects(colliders, false);
+    if (hits.length > 0) finalDist = Math.max(2.0, hits[0].distance - 0.35);
+
+    tmp.camTarget.copy(tmp.pivot).addScaledVector(tmp.rayDir, finalDist).addScaledVector(tmp.right, 0.62);
+    tmp.camTarget.y = Math.max(tmp.camTarget.y, terrainHeight(tmp.camTarget.x, tmp.camTarget.z) + 0.75);
+
+    if (!camInit.current) {
+      camSmooth.copy(tmp.camTarget);
+      camInit.current = true;
+    } else {
+      camSmooth.lerp(tmp.camTarget, 1 - Math.exp(-14 * Math.min(delta, 0.1)));
+    }
+    camera.position.copy(camSmooth);
+    tmp.lookAt.copy(tmp.pivot).addScaledVector(tmp.right, 0.46).addScaledVector(tmp.forward, 1.25);
+    camera.lookAt(tmp.lookAt);
+
+    const pressed = consumeInteract();
+    let prompt: string | null = null;
+    if (interactable) {
+      const d = pos.distanceTo(interactable.position);
+      if (d < (interactable.radius ?? 3.4)) {
+        prompt = interactable.label;
+        if (pressed) interactable.onInteract();
+      }
+    }
+
+    fpsSmooth.current = fpsSmooth.current * 0.9 + (1 / Math.max(delta, 0.0001)) * 0.1;
+    hudTimer.current += delta;
+    if (hudTimer.current > 0.12) {
+      hudTimer.current = 0;
+      setHud({
+        health: Math.round(health.current),
+        oxygen: Math.round(oxygen.current),
+        fuel: Math.round(fuel.current),
+        gravity,
+        prompt,
+        jet: jettingRef.current,
+      });
+      window.__bh = {
+        pos: { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2) },
+        grounded: grounded.current,
+        speed: +horizontalSpeed.toFixed(2),
+        fuel: Math.round(fuel.current),
+        jet: jettingRef.current,
+        sprint: sprintingRef.current,
+        sprintDist: Math.round(telemetry.sprintDistance),
+        jetSec: +telemetry.jetSeconds.toFixed(2),
+        fps: Math.round(fpsSmooth.current),
+        calls: gl.info.render.calls,
+      };
+    }
+  });
+
+  return (
+    <group ref={body} position={pos}>
+      <Astronaut ref={astronaut} />
+    </group>
+  );
+}
