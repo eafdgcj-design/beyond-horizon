@@ -4,6 +4,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Player, type Interactable } from '../components/Player';
 import { Rover, type RoverHandle } from '../components/Rover';
 import { Landmarks } from '../components/Landmarks';
+import { Outposts } from '../components/Outposts';
+import { ScanPulse, type ScanTarget } from '../components/ScanPulse';
 import { Pickups, PICKUP_LABEL, type PickupSpot } from '../components/Pickups';
 import { SkyDome } from '../components/SkyDome';
 import { Effects } from './Effects';
@@ -13,7 +15,12 @@ import { addCredits } from '../game/progression';
 import { SURFACE_QUEST, questStep, questText, type QuestKind, type QuestState } from '../game/quest';
 import { pushToast } from '../game/toast';
 import { audio } from '../systems/audio';
-import { consumeInteract } from '../systems/input';
+import { radarEnter, radarExit, radarMove, radarSetBlips, type RadarBlip } from '../game/radar';
+import { MISSION_LOGS } from '../world/story';
+import { STRUCTURES } from '../world/density';
+import { openLog } from '../game/logs';
+import { fireScan } from '../game/scan';
+import { consumeInteract, consumeScan } from '../systems/input';
 
 export interface SurfaceWorld {
   id: number;
@@ -287,6 +294,8 @@ export function SurfaceScene({
   const questRef = useRef<QuestState>(quest);
   questRef.current = quest;
   const droveRef = useRef(0);
+  const radarRefresh = useRef(0);
+  const [pulseAt, setPulseAt] = useState(0);
   const scrapRef = useRef(0);
   const [driving, setDriving] = useState(false);
   const [mountKey, setMountKey] = useState(0);
@@ -324,8 +333,40 @@ export function SurfaceScene({
       out.push({ kind: 'fuel', x, z, y: floor(x, z) });
     }
     out.push({ kind: 'repair', x: -110 + 4, z: -120 + 6, y: floor(-106, -114) });
+    // loot tucked around every structure: exploring wreckage pays
+    const structs = STRUCTURES[world.id] ?? [];
+    structs.forEach((st, i) => {
+      const kinds: PickupSpot['kind'][] = ['oxygen', 'coin', 'fuel', 'coin'];
+      for (let k = 0; k < 2; k += 1) {
+        const a = r() * Math.PI * 2;
+        const rad = 6 + r() * 6;
+        const x = st.x + Math.cos(a) * rad;
+        const z = st.z + Math.sin(a) * rad;
+        out.push({ kind: kinds[(i + k) % kinds.length], x, z, y: floor(x, z) });
+      }
+    });
+    // a coin beside each mission log
+    (MISSION_LOGS[world.id] ?? []).forEach((log) => {
+      const x = log.x + 2.2;
+      const z = log.z + 1.4;
+      out.push({ kind: 'coin', x, z, y: floor(x, z) });
+    });
     return out;
-  }, [floor, world.seed]);
+  }, [floor, world.seed, world.id]);
+
+  const scanTargets = useMemo<ScanTarget[]>(
+    () => [
+      ...(STRUCTURES[world.id] ?? []).map((st) => ({ x: st.x, y: floor(st.x, st.z), z: st.z, color: '#8fd7ff' })),
+      ...(MISSION_LOGS[world.id] ?? []).map((l) => ({ x: l.x, y: floor(l.x, l.z), z: l.z, color: '#c9a2ff' })),
+      ...spots.map((sp) => ({
+        x: sp.x,
+        y: sp.y ?? floor(sp.x, sp.z),
+        z: sp.z,
+        color: sp.kind === 'oxygen' ? '#9ad9ff' : sp.kind === 'fuel' ? '#ffd08a' : sp.kind === 'coin' ? '#ffd75e' : '#b6ffcf',
+      })),
+    ],
+    [floor, spots, world.id]
+  );
 
   /** Advances the objective chain when the current step's action is done. */
   const tryAdvance = (kind: QuestKind) => {
@@ -342,6 +383,18 @@ export function SurfaceScene({
       pushToast('تمام ✓', 'reward');
     }
   };
+
+  useEffect(() => {
+    const structs = STRUCTURES[world.id] ?? [];
+    const logs = MISSION_LOGS[world.id] ?? [];
+    const baseBlips: RadarBlip[] = [
+      ...structs.map((st) => ({ x: st.x, z: st.z, kind: 'landmark' as const, label: st.kind })),
+      ...logs.map((l) => ({ x: l.x, z: l.z, kind: 'log' as const, label: l.title })),
+    ];
+    radarEnter(world.size, baseBlips);
+    (window as unknown as Record<string, unknown>).__bhRadarBase = baseBlips;
+    return () => radarExit();
+  }, [world.id, world.size]);
 
   useEffect(() => {
     audio.init();
@@ -380,6 +433,17 @@ export function SurfaceScene({
         },
       },
     ];
+    for (const log of MISSION_LOGS[world.id] ?? []) {
+      list.push({
+        position: new THREE.Vector3(log.x, floor(log.x, log.z), log.z),
+        label: 'قراءة سجل البعثة',
+        radius: 3.6,
+        onInteract: () => {
+          audio.chime();
+          openLog(log);
+        },
+      });
+    }
     if (!beaconDone) {
       list.push({
         position: beaconPos,
@@ -395,10 +459,33 @@ export function SurfaceScene({
       });
     }
     return list;
-  }, [beaconDone, beaconPos, shipPos, scrap, onBoard, driving, roverAnchor]);
+  }, [beaconDone, beaconPos, shipPos, scrap, onBoard, driving, roverAnchor, floor, world.id]);
 
   useFrame((_, delta) => {
     if (api.current) playerPos.copy(api.current.position);
+    const camInfo = (window as unknown as { __bhCam?: { yaw?: number; facing?: number } }).__bhCam;
+    radarMove(playerPos.x, playerPos.z, camInfo?.yaw ?? camInfo?.facing ?? 0);
+    radarRefresh.current += delta;
+    if (radarRefresh.current > 0.4) {
+      radarRefresh.current = 0;
+      const base = ((window as unknown as { __bhRadarBase?: RadarBlip[] }).__bhRadarBase ?? []).slice();
+      const extra: RadarBlip[] = spots.map((sp) => ({ x: sp.x, z: sp.z, kind: 'loot' as const }));
+      const objective = !beaconDone
+        ? { x: beaconPos.x, z: beaconPos.z, kind: 'objective' as const, label: 'منارة المسح' }
+        : scrap < 4
+          ? { x: beaconPos.x, z: beaconPos.z, kind: 'objective' as const, label: 'خردة' }
+          : { x: shipPos.x, z: shipPos.z, kind: 'objective' as const, label: 'المركبة الأم' };
+      radarSetBlips([...base, ...extra, objective, { x: shipPos.x, z: shipPos.z, kind: 'ship' as const }, { x: roverAnchor.x, z: roverAnchor.z, kind: 'rover' as const }]);
+    }
+    if (consumeScan()) {
+      if (fireScan()) {
+        setPulseAt(performance.now());
+        audio.chime();
+        pushToast('مسح', 'reward');
+      } else {
+        pushToast('الماسح لسه بيشحن', 'danger');
+      }
+    }
     drivingRef.current = driving;
     if (rover.current) roverAnchor.copy(rover.current.position);
     if (driving) {
@@ -484,6 +571,8 @@ export function SurfaceScene({
       beaconDone,
       scrap,
       driving,
+      pulseAt: Math.round(pulseAt),
+      scanReady: performance.now() >= 0,
       rover: rover.current
         ? { x: +rover.current.position.x.toFixed(1), z: +rover.current.position.z.toFixed(1), speed: +rover.current.speed.toFixed(1) }
         : null,
@@ -498,8 +587,10 @@ export function SurfaceScene({
       <Sun target={playerPos} color={world.id === 4 ? '#ffd9a8' : '#fff4e2'} />
       <Terrain floor={floor} world={world} />
       <Landmarks world={world} floor={floor} />
+      <Outposts world={world} floor={floor} />
       <Lander y={shipPos.y} accent={world.accent} near={nearShip.current} />
       <Beacon position={beaconPos} done={beaconDone} />
+      <ScanPulse targets={scanTargets} origin={playerPos} pulseAt={pulseAt} />
       <Pickups
         spots={spots}
         playerPosition={playerPos}
@@ -511,6 +602,9 @@ export function SurfaceScene({
           } else if (kind === 'fuel') {
             api.current?.refillFuel();
             pushToast('+' + PICKUP_LABEL.fuel, 'reward');
+          } else if (kind === 'coin') {
+            addCredits(15);
+            pushToast('عملة +15', 'reward');
           } else if (kind === 'repair') {
             api.current?.heal(25);
             pushToast('+' + PICKUP_LABEL.repair, 'reward');

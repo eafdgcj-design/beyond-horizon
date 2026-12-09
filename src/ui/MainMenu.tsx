@@ -18,10 +18,14 @@ function Starfield() {
 
 export function MainMenu(props: {
   onStart: () => void;
-  onChapters: () => void;
+  onResume?: () => void;
+  onNewRun?: () => void;
+  hasSave?: boolean;
+  saveLabel?: string;
+  onChapters?: () => void;
   onJourney?: () => void;
   onSettings: () => void;
-  onShop: () => void;
+  onShop?: () => void;
 }) {
   const progress = useAppValue((s) => s.progress.completed);
   const hasProgress = progress.length > 0;
@@ -40,9 +44,7 @@ export function MainMenu(props: {
           رحلة نجاة عبر ثقب دودي: قُد المركبة، اهبط على عوالم غريبة، وحُلّ الألغاز داخل العالم نفسه.
         </p>
         <div className="mt-4 flex items-center gap-2 text-[10px] font-semibold text-ice/70">
-          <span className="rounded-full border border-ice/30 bg-ice/10 px-2.5 py-1">
-            {CHAPTERS.filter((c) => c.ready).length} من {CHAPTERS.length} فصول متاحة
-          </span>
+          <span className="rounded-full border border-ice/30 bg-ice/10 px-2.5 py-1">عالم مفتوح</span>
           <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1">عربي بالكامل</span>
         </div>
       </div>
@@ -50,25 +52,20 @@ export function MainMenu(props: {
       <div className="relative z-10 w-full max-w-[340px] space-y-2.5">
         <button
           type="button"
-          onClick={props.onJourney ?? props.onStart}
+          onClick={props.hasSave ? (props.onResume ?? props.onStart) : (props.onJourney ?? props.onStart)}
           className="w-full rounded-2xl border border-ice/50 bg-gradient-to-l from-ice/30 to-ice/10 py-3.5 text-[15px] font-black text-white shadow-[0_0_28px_rgba(143,215,255,0.22)] active:scale-[0.99]"
         >
-          {props.onJourney ? 'ابدأ الرحلة' : hasProgress ? 'متابعة التدريب' : 'ابدأ التجربة'}
+          {props.hasSave ? 'أكمل الرحلة' : 'ابدأ الرحلة'}
         </button>
-        <button
-          type="button"
-          onClick={props.onChapters}
-          className="w-full rounded-2xl border border-white/15 bg-white/5 py-3 text-[13.5px] font-bold text-white/90 active:scale-[0.99]"
-        >
-          اختيار الفصل
-        </button>
-        <button
-          type="button"
-          onClick={props.onShop}
-          className="w-full rounded-2xl border border-amber-300/30 bg-amber-300/10 py-2.5 text-[13px] font-bold text-amber-100 active:scale-[0.99]"
-        >
-          متجر الترقيات
-        </button>
+        {props.hasSave && (
+          <button
+            type="button"
+            onClick={props.onNewRun ?? props.onStart}
+            className="w-full rounded-2xl border border-white/15 bg-white/5 py-2.5 text-[13px] font-bold text-white/80 active:scale-[0.99]"
+          >
+            رحلة جديدة من المركبة الأم
+          </button>
+        )}
         <button
           type="button"
           onClick={props.onSettings}
@@ -77,8 +74,9 @@ export function MainMenu(props: {
           الإعدادات
         </button>
         <p className="pt-1 text-center text-[10px] leading-relaxed text-white/35">
-          «ابدأ الرحلة» يفتح خريطة الفضاء بالمركبة الأم. الفصول الأربعة متاحة كتنقّل سريع من «اختيار الفصل». التقدّم والجودة والصوت محفوظين على جهازك.
-          {hasProgress ? ` تقدّمك محفوظ (${nextChapter === 0 ? 'التدريب مكتمل' : 'جاهز'}).` : ''}
+          {props.hasSave
+            ? `الحفظ بيفتحك على ${props.saveLabel ?? 'آخر موضع'} — نفس الكوكب والمركبة والعملات.`
+            : 'اضغط «ابدأ الرحلة» وتلاقي نفسك في الفضاء قدام المركبة الأم.'}
         </p>
         <div className="flex items-center justify-center gap-2 pt-1">
           <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9.5px] font-bold text-white/45">

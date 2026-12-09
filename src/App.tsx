@@ -5,12 +5,15 @@ import { MainMenu } from './ui/MainMenu';
 import { ChapterSelect } from './ui/ChapterSelect';
 import { DESTINATIONS, OrbitScene } from './scenes/OrbitScene';
 import { SurfaceScene } from './scenes/SurfaceScene';
+import { Minimap } from './components/Minimap';
+import { LogOverlay } from './ui/LogOverlay';
 import { ShopScreen } from './ui/ShopScreen';
 import { SettingsPanel } from './ui/SettingsPanel';
 import { PauseMenu } from './ui/PauseMenu';
 import { pushToast } from './game/toast';
 import { ShipHub } from './ui/ShipHub';
 import { spendLandingFuel, useShip, wearHull } from './game/ship';
+import { clearSave, currentSave, saveLanding, saveOrbit, useSave } from './game/save';
 import { CompletionCard } from './ui/CompletionCard';
 import { Hud } from './components/Hud';
 import { Joystick } from './components/Joystick';
@@ -64,6 +67,7 @@ export default function App() {
   const [hubOpen, setHubOpen] = useState(false);
   const shopFrom = useRef<'menu' | 'orbit'>('menu');
   const ship = useShip();
+  const save = useSave();
   useEffect(() => {
     const onFlight = (e: Event) => setFlightUi(Boolean((e as CustomEvent).detail));
     window.addEventListener('bh-flight', onFlight);
@@ -131,14 +135,24 @@ export default function App() {
     <div className="relative h-[100dvh] w-full overflow-hidden bg-void font-cairo no-select">
       {screen === 'menu' && (
         <MainMenu
-          onStart={() => startChapter(0)}
-          onChapters={() => appStore.set({ screen: 'chapters' })}
+          onStart={() => appStore.set({ screen: 'orbit' })}
+          hasSave={save.at > 0}
+          saveLabel={save.world ? DESTINATIONS.find((d) => d.id === save.world)?.name : undefined}
+          onResume={() => {
+            const snap = currentSave();
+            if (snap.surface && snap.world) {
+              resetInput();
+              appStore.set({ screen: 'surface', world: snap.world, paused: false });
+            } else {
+              appStore.set({ screen: 'orbit' });
+            }
+          }}
+          onNewRun={() => {
+            clearSave();
+            appStore.set({ screen: 'orbit' });
+          }}
           onJourney={() => appStore.set({ screen: 'orbit' })}
           onSettings={() => setSettingsOpen(true)}
-          onShop={() => {
-            shopFrom.current = 'menu';
-            appStore.set({ screen: 'shop' });
-          }}
         />
       )}
 
@@ -176,6 +190,7 @@ export default function App() {
                     resetInput();
                     audio.init();
                     setHud({ objective: '', hint: '', prompt: null });
+                    saveLanding(id);
                     appStore.set({ screen: 'surface', world: id, paused: false });
                   }}
                 />
@@ -241,6 +256,7 @@ export default function App() {
                   quality={quality}
                   onBoard={({ scrap, beacon }) => {
                     wearHull(4);
+                    saveOrbit(world ?? null);
                     if (scrap > 0) pushToast('رجعت بخردة: ' + scrap, 'reward');
                     if (beacon) pushToast('بيانات المنارة محفوظة', 'reward');
                     resetInput();
@@ -257,6 +273,8 @@ export default function App() {
               resetInput();
             }}
           />
+          <Minimap />
+          <LogOverlay />
           <div className="safe-b pointer-events-none absolute inset-0 z-20">
             <Joystick />
             <div className="absolute bottom-4 right-4">

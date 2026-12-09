@@ -85,14 +85,24 @@ export function ActionButtons({ mode = 'ground' }: { mode?: 'ground' | 'flight' 
 
   return (
     <div className="pointer-events-none flex flex-col items-end gap-2.5">
-      <ActionButton
-        label="تفاعل"
-        sub="E"
-        size={56}
-        onDown={() => {
-          input.interactQueued = true;
-        }}
-      />
+      <div className="flex items-center gap-2.5">
+        <ActionButton
+          label="مسح"
+          sub="F"
+          size={56}
+          onDown={() => {
+            input.scanQueued = true;
+          }}
+        />
+        <ActionButton
+          label="تفاعل"
+          sub="E"
+          size={56}
+          onDown={() => {
+            input.interactQueued = true;
+          }}
+        />
+      </div>
       <div className="flex items-end gap-2.5">
         <ActionButton
           label="جري"

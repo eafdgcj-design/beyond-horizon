@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 
-export type PickupKind = 'oxygen' | 'fuel' | 'repair' | 'scrap';
+export type PickupKind = 'oxygen' | 'fuel' | 'repair' | 'scrap' | 'coin';
 
 export interface PickupSpot {
   kind: PickupKind;
@@ -16,6 +16,7 @@ const LOOK: Record<PickupKind, { color: string; emissive: string; label: string 
   fuel: { color: '#ffd08a', emissive: '#ff9a3c', label: 'وقود' },
   repair: { color: '#b6ffcf', emissive: '#37e0a2', label: 'قطعة غيار' },
   scrap: { color: '#e8e2c8', emissive: '#b9a86a', label: 'خردة' },
+  coin: { color: '#ffe9a3', emissive: '#ffc93c', label: 'عملة' },
 };
 
 function Pickup({
@@ -39,7 +40,9 @@ function Pickup({
   return (
     <group>
       <mesh ref={mesh} position={[position.x, position.y + 1.05, position.z]}>
-        {kind === 'scrap' ? (
+        {kind === 'coin' ? (
+          <torusGeometry args={[0.38, 0.13, 8, 18]} />
+        ) : kind === 'scrap' ? (
           <boxGeometry args={[0.55, 0.55, 0.55]} />
         ) : kind === 'repair' ? (
           <tetrahedronGeometry args={[0.5, 0]} />
@@ -111,4 +114,5 @@ export const PICKUP_LABEL: Record<PickupKind, string> = {
   fuel: LOOK.fuel.label,
   repair: LOOK.repair.label,
   scrap: LOOK.scrap.label,
+  coin: LOOK.coin.label,
 };

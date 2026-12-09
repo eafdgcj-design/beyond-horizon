@@ -73,9 +73,17 @@ canvas {
   top: 8px;
   left: 12px;
 }
+.minimap {
+  top: 56px;
+  left: 8px;
+}
 @media (orientation: portrait) {
   .objective-strip {
     top: 108px;
+  }
+  .minimap {
+    top: 168px;
+    left: 8px;
   }
   .hub-btn {
     top: auto;
