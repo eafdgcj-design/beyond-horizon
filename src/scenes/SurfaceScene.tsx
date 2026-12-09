@@ -6,6 +6,7 @@ import { Rover, type RoverHandle } from '../components/Rover';
 import { Landmarks } from '../components/Landmarks';
 import { Outposts } from '../components/Outposts';
 import { ScanPulse, type ScanTarget } from '../components/ScanPulse';
+import { saveLanding } from '../game/save';
 import { Pickups, PICKUP_LABEL, type PickupSpot } from '../components/Pickups';
 import { SkyDome } from '../components/SkyDome';
 import { Effects } from './Effects';
@@ -271,10 +272,12 @@ export function SurfaceScene({
   worldId,
   quality,
   onBoard,
+  resume,
 }: {
   worldId: number;
   quality: Quality;
   onBoard: (result: { scrap: number; beacon: boolean }) => void;
+  resume?: { x: number; z: number } | null;
 }) {
   const world = SURFACE_WORLDS[worldId] ?? SURFACE_WORLDS[1];
   const floor = useMemo(() => makeFloor(world.seed), [world.seed]);
@@ -299,7 +302,9 @@ export function SurfaceScene({
   const scrapRef = useRef(0);
   const [driving, setDriving] = useState(false);
   const [mountKey, setMountKey] = useState(0);
-  const [spawnAt, setSpawnAt] = useState<[number, number, number]>([0, 0, 4]);
+  const [spawnAt, setSpawnAt] = useState<[number, number, number]>(() =>
+    resume ? [resume.x, floor(resume.x, resume.z), resume.z] : [0, 0, 4]
+  );
   const rover = useRef<RoverHandle | null>(null);
   const roverSpeed = useRef(0);
   const drivingRef = useRef(false);
@@ -383,6 +388,11 @@ export function SurfaceScene({
       pushToast('تمام ✓', 'reward');
     }
   };
+
+  useEffect(() => {
+    const id = window.setInterval(() => saveLanding(worldId, playerPos.x, playerPos.z), 5000);
+    return () => window.clearInterval(id);
+  }, [worldId, playerPos]);
 
   useEffect(() => {
     const structs = STRUCTURES[world.id] ?? [];

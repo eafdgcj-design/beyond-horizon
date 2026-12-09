@@ -254,6 +254,11 @@ export default function App() {
                 <SurfaceScene
                   worldId={world ?? 1}
                   quality={quality}
+                  resume={
+                    currentSave().surface && currentSave().world === (world ?? 1) && typeof currentSave().x === 'number'
+                      ? { x: currentSave().x as number, z: currentSave().z as number }
+                      : null
+                  }
                   onBoard={({ scrap, beacon }) => {
                     wearHull(4);
                     saveOrbit(world ?? null);

@@ -5,6 +5,9 @@ export interface SaveState {
   world: number | null;
   /** True when the pilot left off on a planet surface rather than in orbit. */
   surface: boolean;
+  /** Where on the surface the pilot stood, so «أكمل الرحلة» drops them back there. */
+  x?: number;
+  z?: number;
   at: number;
 }
 
@@ -15,7 +18,13 @@ function load(): SaveState {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SaveState>;
-      return { world: parsed.world ?? null, surface: Boolean(parsed.surface), at: parsed.at ?? 0 };
+      return {
+        world: parsed.world ?? null,
+        surface: Boolean(parsed.surface),
+        x: typeof parsed.x === 'number' ? parsed.x : undefined,
+        z: typeof parsed.z === 'number' ? parsed.z : undefined,
+        at: parsed.at ?? 0,
+      };
     }
   } catch {
     /* ignore */
@@ -48,8 +57,8 @@ export function useSave(): SaveState {
   );
 }
 
-export function saveLanding(world: number) {
-  state = { world, surface: true, at: Date.now() };
+export function saveLanding(world: number, x?: number, z?: number) {
+  state = { world, surface: true, x, z, at: Date.now() };
   emit();
 }
 
