@@ -26,7 +26,7 @@ npm run build    # بناء للإنتاج (tsc + vite)
 
 ## النشر
 
-كل push على `main` يبني وينشر تلقائيًا على GitHub Pages عبر `.github/workflows/deploy.yml`.
+النشر عبر `npm run deploy` (يبني ويرفع `dist/` على فرع `gh-pages` الذي يخدمه GitHub Pages). ملف الـworkflow الجاهز في `scripts/github-actions-deploy.yml.txt` ويُضاف للمستودع من واجهة GitHub لأن توكن النشر الحالي لا يملك صلاحية `workflow`.
 `vite.config.ts` يستخدم `base: './'` حتى تعمل الأصول على مسار المستودع.
 
 ## التنظيم
