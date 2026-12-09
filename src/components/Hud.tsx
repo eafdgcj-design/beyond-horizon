@@ -34,6 +34,7 @@ export function Hud({ onPause }: { onPause: () => void }) {
   const flashObjective = () => {
     setShowObjective(true);
     if (timer.current) window.clearTimeout(timer.current);
+    if (hud.sticky) return;
     timer.current = window.setTimeout(() => setShowObjective(false), 5200);
   };
 
@@ -51,6 +52,10 @@ export function Hud({ onPause }: { onPause: () => void }) {
     }
     return undefined;
   }, [hud.hint]);
+
+  useEffect(() => {
+    if (hud.sticky) setShowObjective(true);
+  }, [hud.sticky]);
 
   useEffect(() => () => {
     if (timer.current) window.clearTimeout(timer.current);
@@ -94,13 +99,14 @@ export function Hud({ onPause }: { onPause: () => void }) {
           type="button"
           onClick={flashObjective}
           className={
-            'pointer-events-auto mt-1 max-w-[64%] rounded-full border border-ice/25 bg-black/55 px-3 py-1 text-center backdrop-blur transition-opacity duration-300 ' +
-            (showObjective && hud.objective ? 'opacity-100' : 'pointer-events-none opacity-0')
+            'pointer-events-auto mt-1 rounded-full border border-ice/25 bg-black/55 px-3 py-1 text-center backdrop-blur transition-opacity duration-300 ' +
+            (hud.sticky ? 'max-w-[78%] border-ice/45 ' : 'max-w-[64%] ') +
+            ((showObjective || hud.sticky) && hud.objective ? 'opacity-100' : 'pointer-events-none opacity-0')
           }
         >
-          <span className="block truncate text-[10.5px] font-bold leading-tight text-white">{hud.objective}</span>
+          <span className={'block truncate font-bold leading-tight text-white ' + (hud.sticky ? 'text-[11.5px]' : 'text-[10.5px]')}>{hud.objective}</span>
           {hud.hint ? (
-            <span className="block truncate text-[8.5px] leading-tight text-ice/60">{hud.hint}</span>
+            <span className={'block truncate leading-tight text-ice/70 ' + (hud.sticky ? 'text-[9.5px]' : 'text-[8.5px]')}>{hud.hint}</span>
           ) : null}
         </button>
       </div>

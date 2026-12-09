@@ -15,14 +15,14 @@ function emit() {
 }
 
 /** Short floating feedback: "+15" on a reward, "-18" on damage. */
-export function pushToast(text: string, tone: Toast['tone'] = 'reward') {
+export function pushToast(text: string, tone: Toast['tone'] = 'reward', duration = 1400) {
   const id = nextId++;
   items = [...items, { id, text, tone }].slice(-4);
   emit();
   window.setTimeout(() => {
     items = items.filter((t) => t.id !== id);
     emit();
-  }, 1400);
+  }, duration);
 }
 
 export function useToasts(): Toast[] {

@@ -23,6 +23,8 @@ export interface HudState {
   hint: string;
   prompt: string | null;
   jet: boolean;
+  /** Keeps the objective strip on screen instead of auto-hiding it. */
+  sticky: boolean;
 }
 
 export interface AppState {
@@ -123,6 +125,7 @@ export const hud: HudState = {
   objective: '',
   hint: '',
   prompt: null,
+  sticky: false,
   jet: false,
 };
 

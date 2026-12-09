@@ -179,7 +179,24 @@ const PYLON_NAMES = ['الأحمر', 'الأزرق', 'الأخضر'];
 const PYLON_ORDER = [1, 2, 0];
 const CAPSULE_SPOT: [number, number] = [26, -20];
 
-function Pylon({ position, active, tone }: { position: THREE.Vector3; active: boolean; tone: string }) {
+function Pylon({
+  position,
+  active,
+  tone,
+  needed,
+}: {
+  position: THREE.Vector3;
+  active: boolean;
+  tone: string;
+  needed: boolean;
+}) {
+  const arrow = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!arrow.current) return;
+    arrow.current.visible = needed && !active;
+    arrow.current.position.y = 4.4 + Math.sin(state.clock.elapsedTime * 3) * 0.35;
+    arrow.current.rotation.y = state.clock.elapsedTime * 1.6;
+  });
   const glow = useRef<THREE.Mesh>(null);
   useFrame((state) => {
     if (!glow.current) return;
@@ -203,7 +220,11 @@ function Pylon({ position, active, tone }: { position: THREE.Vector3; active: bo
         <octahedronGeometry args={[0.62, 0]} />
         <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={active ? 2.8 : 1.1} />
       </mesh>
-      <pointLight color={tone} intensity={active ? 9 : 3.4} distance={18} position={[0, 2.9, 0]} />
+      <pointLight color={tone} intensity={active ? 9 : needed ? 8 : 3.4} distance={20} position={[0, 2.9, 0]} />
+      <mesh ref={arrow} position={[0, 4.4, 0]} rotation={[Math.PI, 0, 0]} visible={false}>
+        <coneGeometry args={[0.5, 1.1, 4]} />
+        <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={3} />
+      </mesh>
     </group>
   );
 }
@@ -475,18 +496,19 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
         }
       }
       if (m.boxFound && !litAll) {
-        objective = 'أشعل أعمدة الطاقة بالترتيب: ' + PYLON_NAMES[PYLON_ORDER[0]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[1]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[2]] + ' — ' + litNow + ' من 3';
-        hint = 'العمود المطلوب دلوقتي: ' + PYLON_NAMES[PYLON_ORDER[Math.min(m.step, 2)]] + ' — الترتيب الغلط يطفي كل الأعمدة';
+        const wanted = PYLON_NAMES[PYLON_ORDER[Math.min(m.step, 2)]];
+        objective = 'اقترب من العمود ' + wanted + ' واضغط زر تفاعل (' + litNow + ' من 3)';
+        hint = 'الترتيب: ' + PYLON_NAMES[PYLON_ORDER[0]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[1]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[2]] + ' · السهم اللي فوق العمود بيدل عليه';
       }
       if (litAll) {
-        objective = 'اهرب إلى المركبة — الغواصة الآلية بتطاردك';
+        objective = 'اهرب إلى المركبة واضغط تفاعل عندها — الغواصة بتطاردك';
         hint = 'ماتقفش في مكان: الغواصة بتتبعك، والدفع النفاث بيساعدك تهرب';
       }
       if (incoming) {
         hint = 'موجة مدّ قادمة — اضغط الدفع النفاث لتقفز فوقها';
       }
       if (hint !== lastHint.current) lastHint.current = hint;
-      setHud({ objective, hint, gravity: 1.3 });
+      setHud({ objective, hint, gravity: 1.3, sticky: true });
     }
   });
 
@@ -505,7 +527,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
     list.push({
       position: new THREE.Vector3(vehiclePosition.x + 4, vehiclePosition.y, vehiclePosition.z),
       label: 'تعبئة أكسجين ووقود',
-      radius: 3.6,
+      radius: 5.2,
       onInteract: () => {
         playerApi.current?.refill?.();
         audio.chime();
@@ -516,7 +538,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       list.push({
         position: capsulePosition,
         label: 'إنقاذ رائدة الكبسولة',
-        radius: 3.6,
+        radius: 5.4,
         onInteract: () => {
           mirror.current.capsule = true;
           setCapsuleSaved(true);
@@ -530,7 +552,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       list.push({
         position: blackBoxPosition,
         label: 'فحص الصندوق الأسود',
-        radius: 3.4,
+        radius: 5.2,
         onInteract: () => {
           mirror.current.boxFound = true;
           setBoxFound(true);
@@ -545,7 +567,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
         list.push({
           position: p,
           label: 'إشعال عمود الطاقة',
-          radius: 3.6,
+          radius: 5.4,
           onInteract: () => {
             if (mirror.current.lit[i]) return;
             const wanted = PYLON_ORDER[mirror.current.step];
@@ -555,7 +577,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
               setSeqStep(0);
               setActivePylons([false, false, false]);
               audio.rumble();
-              pushToast('ترتيب غلط', 'danger');
+              pushToast('الترتيب غلط — ابدأ بـ' + PYLON_NAMES[PYLON_ORDER[0]], 'danger', 3200);
               return;
             }
             mirror.current.step += 1;
@@ -578,7 +600,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       list.push({
         position: vehiclePosition,
         label: 'الإقلاع بالمركبة',
-        radius: 5,
+        radius: 7,
         onInteract: finish,
       });
     }
@@ -613,7 +635,13 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       {!capsuleSaved && <Capsule position={capsulePosition} saved={capsuleSaved} />}
       <Submarine active={allLit && !done} playerPosition={playerPosRef.current} onHit={(d) => playerApi.current?.damage(d)} />
       {pylonPositions.map((p, i) => (
-        <Pylon key={i} position={p} active={activePylons[i]} tone={PYLON_TONES[i]} />
+        <Pylon
+          key={i}
+          position={p}
+          active={activePylons[i]}
+          tone={PYLON_TONES[i]}
+          needed={boxFound && !allLit && PYLON_ORDER[Math.min(seqStep, 2)] === i}
+        />
       ))}
       {activePylons.map((on, i) =>
         on ? (
