@@ -36,9 +36,52 @@ function ActionButton(props: {
   );
 }
 
-export function ActionButtons() {
+export function ActionButtons({ mode = 'ground' }: { mode?: 'ground' | 'flight' }) {
   const [sprint, setSprint] = useState(false);
-  const [jet, setJet] = useState(false);
+  const [thrust, setThrust] = useState(false);
+  const [braking, setBraking] = useState(false);
+
+  if (mode === 'flight') {
+    return (
+      <div className="pointer-events-none flex flex-col items-end gap-2.5">
+        <ActionButton
+          label="تفاعل"
+          sub="التحام"
+          size={56}
+          onDown={() => {
+            input.interactQueued = true;
+          }}
+        />
+        <div className="flex items-end gap-2.5">
+          <ActionButton
+            label="فرامل"
+            sub="إبطاء"
+            active={braking}
+            size={62}
+            onDown={() => {
+              const next = !braking;
+              setBraking(next);
+              input.sprint = next;
+            }}
+          />
+          <ActionButton
+            label="دفعة"
+            sub="محركات"
+            active={thrust}
+            size={78}
+            onDown={() => {
+              input.jumpHeld = true;
+              setThrust(true);
+            }}
+            onUp={() => {
+              input.jumpHeld = false;
+              setThrust(false);
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="pointer-events-none flex flex-col items-end gap-2.5">
@@ -62,16 +105,16 @@ export function ActionButtons() {
         />
         <ActionButton
           label="قفز"
-          sub="مطوّل = دفع نفاث"
-          active={jet}
+          sub="مطوّل = نفاث"
+          active={thrust}
           size={78}
           onDown={() => {
             input.jumpHeld = true;
-            setJet(true);
+            setThrust(true);
           }}
           onUp={() => {
             input.jumpHeld = false;
-            setJet(false);
+            setThrust(false);
           }}
         />
       </div>

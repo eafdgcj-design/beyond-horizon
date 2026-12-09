@@ -11,6 +11,7 @@ import { Joystick } from './components/Joystick';
 import { ActionButtons } from './components/ActionButtons';
 import { TouchLook } from './components/TouchLook';
 import { Stage1Scene } from './scenes/Stage1Scene';
+import { Chapter1Scene } from './scenes/Chapter1Scene';
 import { appStore, setHud, useAppValue } from './game/state';
 import { QUALITY } from './game/quality';
 import { audio } from './systems/audio';
@@ -52,6 +53,19 @@ export default function App() {
 
   useEffect(() => {
     attachKeyboard();
+  }, []);
+
+  // Mobile browsers can keep a stale canvas size after rotation.
+  useEffect(() => {
+    const nudge = () => {
+      window.setTimeout(() => window.dispatchEvent(new Event('resize')), 260);
+    };
+    window.addEventListener('orientationchange', nudge);
+    window.addEventListener('resize', nudge);
+    return () => {
+      window.removeEventListener('orientationchange', nudge);
+      window.removeEventListener('resize', nudge);
+    };
   }, []);
 
   useEffect(() => {
@@ -114,9 +128,8 @@ export default function App() {
               }}
             >
               <Suspense fallback={null}>
-                {chapter === 0 ? (
-                  <Stage1Scene quality={quality} onComplete={() => setCompleted(true)} />
-                ) : null}
+                {chapter === 0 && <Stage1Scene quality={quality} onComplete={() => setCompleted(true)} />}
+                {chapter === 1 && <Chapter1Scene quality={quality} onComplete={() => setCompleted(true)} />}
               </Suspense>
             </Canvas>
           </GraphicsBoundary>
@@ -133,7 +146,7 @@ export default function App() {
               <Joystick />
             </div>
             <div className="absolute bottom-4 right-4">
-              <ActionButtons />
+              <ActionButtons mode={chapter === 1 ? 'flight' : 'ground'} />
             </div>
           </div>
 
@@ -146,7 +159,16 @@ export default function App() {
           )}
 
           {completed && !paused && !settingsOpen && (
-            <CompletionCard onContinue={() => setCompleted(false)} onMenu={quitToMenu} />
+            <CompletionCard
+              title={chapter === 1 ? 'أكملت الفصل 1' : 'أكملت التدريب'}
+              body={
+                chapter === 1
+                  ? 'التحمت بمحطة إنديورانس وعبرت الثقب الدودي. الفصل 2 (كوكب المحيط) قيد البناء.'
+                  : 'الحركة والكاميرا والجويستيك والدفع النفاث كلها تعمل. الخطوة التالية: الفصل 1 (المدار والثقب الدودي).'
+              }
+              onContinue={() => setCompleted(false)}
+              onMenu={quitToMenu}
+            />
           )}
         </div>
       )}

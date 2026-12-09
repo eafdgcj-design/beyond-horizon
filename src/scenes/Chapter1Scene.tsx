@@ -1,11 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Ship, type ShipHandle } from '../components/Ship';
 import { SkyDome } from '../components/SkyDome';
+import { WormholePhase } from './WormholePhase';
 import { Effects } from './Effects';
 import { QUALITY } from '../game/quality';
-import { setHud, type Quality } from '../game/state';
+import { completeChapter, setHud, type Quality } from '../game/state';
 import { consumeInteract } from '../systems/input';
 import { audio } from '../systems/audio';
 
@@ -54,7 +55,13 @@ function Endurance() {
           return (
             <mesh key={i} position={[Math.cos(a) * 22, Math.sin(a) * 22, 0]}>
               <boxGeometry args={[3.2, 2.4, 3.2]} />
-              <meshStandardMaterial color="#dbe3ee" roughness={0.35} metalness={0.5} emissive="#ffb648" emissiveIntensity={0.12} />
+              <meshStandardMaterial
+                color="#dbe3ee"
+                roughness={0.35}
+                metalness={0.5}
+                emissive="#ffb648"
+                emissiveIntensity={0.12}
+              />
             </mesh>
           );
         })}
@@ -93,5 +100,93 @@ function Stars({ count }: { count: number }) {
     <points geometry={geometry}>
       <pointsMaterial size={2.4} color="#dceeff" sizeAttenuation={false} transparent opacity={0.85} />
     </points>
+  );
+}
+
+export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
+  const [phase, setPhase] = useState<'approach' | 'docking' | 'wormhole'>('approach');
+  const ship = useRef<ShipHandle | null>(null);
+  const portWorld = useMemo(() => STATION_POS.clone().add(PORT_LOCAL), []);
+  const forward = useMemo(() => new THREE.Vector3(), []);
+  const inward = useMemo(() => new THREE.Vector3(0, 0, -1), []);
+  const timer = useRef(0);
+  const assist = useMemo(() => ({ target: portWorld, active: false }), [portWorld]);
+
+  useEffect(() => {
+    if (phase !== 'docking') return;
+    const t = setTimeout(() => setPhase('wormhole'), 2400);
+    return () => clearTimeout(t);
+  }, [phase]);
+
+  useFrame((_, delta) => {
+    if (phase !== 'approach' || !ship.current) return;
+    const s = ship.current;
+    const distance = s.position.distanceTo(portWorld);
+    forward.set(0, 0, -1).applyQuaternion(s.quaternion);
+    const alignment = THREE.MathUtils.clamp(forward.dot(inward), -1, 1);
+    const angleDeg = Math.round((Math.acos(alignment) * 180) / Math.PI);
+    const relSpeed = s.velocity.length();
+    assist.active = distance < 45 && angleDeg < 35;
+
+    timer.current += delta;
+    if (timer.current > 0.12) {
+      timer.current = 0;
+      setHud({
+        objective:
+          distance > 8
+            ? 'اقترب من محطة إنديورانس — المسافة ' + distance.toFixed(0) + ' م · زاوية الالتزام ' + angleDeg + '°'
+            : 'حاذِ فتحة الالتزام واضغط زر تفاعل',
+        hint: 'السرعة النسبية ' + relSpeed.toFixed(1) + ' م/ث · المطلوب أقل من 3.5 م/ث',
+        prompt: distance < 10 && angleDeg < 30 && relSpeed < 3.5 ? 'التحام' : null,
+        gravity: 0,
+      });
+      window.__bh = {
+        phase: 'approach',
+        distance: +distance.toFixed(1),
+        angle: angleDeg,
+        speed: +relSpeed.toFixed(2),
+        pos: { x: +s.position.x.toFixed(1), y: +s.position.y.toFixed(1), z: +s.position.z.toFixed(1) },
+      };
+    }
+
+    if (distance < 10 && angleDeg < 30 && relSpeed < 3.5 && consumeInteract()) {
+      setPhase('docking');
+      audio.chime();
+      setHud({
+        objective: 'تم الالتزام بمحطة إنديورانس',
+        hint: 'جاري الدخول إلى الثقب الدودي...',
+        prompt: null,
+      });
+    }
+  });
+
+  if (phase === 'wormhole') {
+    return (
+      <>
+        <WormholePhase
+          onComplete={() => {
+            completeChapter(1);
+            onComplete();
+          }}
+        />
+        <Effects quality={quality} />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <color attach="background" args={['#02040a']} />
+      <SkyDome top="#01030a" bottom="#0a1524" radius={780} />
+      <ambientLight intensity={0.6} />
+      <hemisphereLight args={['#9fd0ff', '#0a1524', 0.5]} />
+      <directionalLight position={[120, 90, 60]} intensity={2.4} color="#fff2dd" />
+      <pointLight position={[-60, -40, -120]} intensity={1.2} color="#4fa8ff" />
+      <Stars count={QUALITY[quality].stars} />
+      <Earth />
+      <Endurance />
+      <Ship onUpdate={(s) => (ship.current = s)} assist={assist} />
+      <Effects quality={quality} />
+    </>
   );
 }

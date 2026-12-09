@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clamp, damp } from '../systems/physics';
 import { consumeLook, input, moveVector } from '../systems/input';
-import { appStore, setHud } from '../game/state';
+import { appStore } from '../game/state';
 
 export interface ShipHandle {
   position: THREE.Vector3;
@@ -14,13 +14,15 @@ export interface ShipHandle {
 
 interface ShipProps {
   onUpdate?: (state: ShipHandle) => void;
+  /** Docking assist: gentle tractor glide toward the port when the pilot is lined up. */
+  assist?: { target: THREE.Vector3; active: boolean };
 }
 
 const MAX_SPEED = 34;
 const BOOST_SPEED = 58;
 
 /** Ranger spacecraft: arcade 6-DOF flight for the orbit and wormhole chapters. */
-export function Ship({ onUpdate }: ShipProps) {
+export function Ship({ onUpdate, assist }: ShipProps) {
   const { camera } = useThree();
   const group = useRef<THREE.Group>(null);
   const engines = useRef<THREE.Group>(null);
@@ -54,9 +56,10 @@ export function Ship({ onUpdate }: ShipProps) {
 
     const mv = moveVector();
     const boosting = input.jumpHeld;
+    const braking = input.sprint;
     const throttle = Math.max(0, mv.y);
-    const targetSpeed = (boosting ? BOOST_SPEED : MAX_SPEED) * throttle;
-    state.speed = damp(state.speed, targetSpeed, boosting ? 2.4 : 1.5, dt);
+    const targetSpeed = braking ? 0 : (boosting ? BOOST_SPEED : MAX_SPEED) * throttle;
+    state.speed = damp(state.speed, targetSpeed, braking ? 4.5 : boosting ? 2.4 : 1.5, dt);
 
     tmp.euler.set(state.pitch, state.yaw, state.roll, 'YXZ');
     state.quaternion.setFromEuler(tmp.euler);
@@ -71,6 +74,18 @@ export function Ship({ onUpdate }: ShipProps) {
       state.velocity.addScaledVector(right, mv.x * 9 * dt);
     }
     state.position.addScaledVector(state.velocity, dt);
+
+    // Docking assist: once the pilot is lined up and close, glide in slowly and hold.
+    if (assist?.active) {
+      const toPort = assist.target.clone().sub(state.position);
+      const gap = toPort.length();
+      if (gap > 0.2) {
+        toPort.normalize();
+        const glide = Math.min(6.5, Math.max(1.1, gap * 0.4));
+        state.velocity.lerp(toPort.multiplyScalar(glide), 1 - Math.exp(-2.2 * dt));
+        state.speed = state.velocity.length();
+      }
+    }
 
     if (group.current) {
       group.current.position.copy(state.position);
@@ -100,7 +115,6 @@ export function Ship({ onUpdate }: ShipProps) {
       speed: state.speed,
     });
 
-    setHud({ fuel: Math.round(clamp(100 - state.speed, 0, 100)) });
   });
 
   return (
