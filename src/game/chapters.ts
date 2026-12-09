@@ -46,7 +46,7 @@ export const CHAPTERS: ChapterDef[] = [
     title: 'الفصل 4: غارغانتوا والتيسراكت',
     subtitle: 'مناورة حول الثقب الأسود',
     gravity: 0.6,
-    ready: false,
+    ready: true,
     brief: 'مقلاع حول غارغانتوا، ثم دخول التيسراكت ونقل البيانات الكمومية.',
   },
 ];

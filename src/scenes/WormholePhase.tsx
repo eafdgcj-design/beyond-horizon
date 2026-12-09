@@ -9,7 +9,7 @@ import { audio } from '../systems/audio';
 const TUNNEL_RADIUS = 26;
 const TUNNEL_LENGTH = 900;
 const FLY_SPEED = 44;
-const RING_RADIUS = 9.4;
+const RING_RADIUS = 11.2;
 
 interface Ring {
   z: number;
@@ -26,7 +26,7 @@ function makeRings(count: number): Ring[] {
     return seed / 2147483647;
   };
   for (let i = 0; i < count; i += 1) {
-    const spread = TUNNEL_RADIUS - RING_RADIUS - 2.5;
+    const spread = Math.min(8.5, TUNNEL_RADIUS - RING_RADIUS - 2.5);
     out.push({
       z: -70 - i * 52,
       x: (rand() * 2 - 1) * spread,
@@ -89,7 +89,7 @@ function Tunnel() {
   useFrame((state) => {
     material.uniforms.uTime.value = state.clock.elapsedTime;
     // flow the tunnel bands toward the camera so forward motion is visible
-    material.uniforms.uScroll.value = (state.clock.elapsedTime * FLY_SPEED) / TUNNEL_LENGTH;
+    material.uniforms.uScroll.value = ((performance.now() / 1000) * FLY_SPEED) / TUNNEL_LENGTH;
   });
 
   return (
@@ -135,7 +135,18 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
   const { camera } = useThree();
   const rings = useMemo(() => makeRings(14), []);
   const craft = useRef<THREE.Group | null>(null);
-  const state = useRef({ x: 0, y: 0, z: 0, prevZ: 0, health: 100, hits: 0, shake: 0, done: false });
+  const state = useRef({
+    x: 0,
+    y: 0,
+    z: 0,
+    prevZ: 0,
+    health: 100,
+    hits: 0,
+    shake: 0,
+    done: false,
+    startMs: typeof performance !== 'undefined' ? performance.now() : Date.now(),
+    lastHitMs: 0,
+  });
   const camPos = useMemo(() => new THREE.Vector3(0, 1.4, 9), []);
   const lookAt = useMemo(() => new THREE.Vector3(), []);
   const hudTimer = useRef(0);
@@ -151,6 +162,8 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
     s.hits = 0;
     s.shake = 0;
     s.done = false;
+    s.startMs = performance.now();
+    s.lastHitMs = 0;
     input.interactQueued = false;
     overlayShown.current = false;
     setOverlay({ label: null, action: null });
@@ -191,14 +204,16 @@ export function WormholePhase({ onComplete }: { onComplete: () => void }) {
     s.y = clamp(s.y - look.dy * 0.055 + mv.y * 7 * dt, -(TUNNEL_RADIUS - 4), TUNNEL_RADIUS - 4);
 
     s.prevZ = s.z;
-    s.z -= FLY_SPEED * dt;
+    const nowMs = performance.now();
+    s.z = -((nowMs - s.startMs) / 1000) * FLY_SPEED;
 
     for (const ring of rings) {
       if (s.prevZ > ring.z && s.z <= ring.z) {
         const dx = s.x - ring.x;
         const dy = s.y - ring.y;
         const radial = Math.hypot(dx, dy);
-        if (radial > RING_RADIUS - 1.4) {
+        if (radial > RING_RADIUS - 1.6 && nowMs - s.lastHitMs > 1200) {
+          s.lastHitMs = nowMs;
           s.health = Math.max(0, s.health - 15);
           s.hits += 1;
           s.shake = 0.5;

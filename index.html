@@ -13,6 +13,32 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Stale-bundle guard: GitHub Pages caches index.html, so compare the build
+      // stamp with version.json and reload once when a newer build is published.
+      (function () {
+        var meta = document.querySelector('meta[name="bh-version"]');
+        if (!meta) return;
+        var mine = meta.getAttribute('content');
+        var reloading = false;
+        function check() {
+          if (reloading) return;
+          fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              if (d && d.version && d.version !== mine) {
+                reloading = true;
+                location.reload();
+              }
+            })
+            .catch(function () {});
+        }
+        window.setTimeout(check, 1200);
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) check();
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

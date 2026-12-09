@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clamp, damp } from '../systems/physics';
@@ -38,6 +38,14 @@ export function Ship({ onUpdate, assist }: ShipProps) {
     }),
     []
   );
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__bhShipWarp = (x: number, y: number, z: number) => {
+      state.position.set(x, y, z);
+      state.velocity.set(0, 0, 0);
+      state.speed = 0;
+    };
+  }, [state]);
+
   const camPos = useMemo(() => new THREE.Vector3(0, 3, 52), []);
   const camInit = useRef(false);
   const tmp = useMemo(
