@@ -19,7 +19,7 @@ export function ChapterSelect(props: { onSelect: (id: number) => void; onBack: (
       </div>
       <div className="flex-1 space-y-2.5 overflow-y-auto px-4 pb-8">
         {CHAPTERS.map((chapter) => {
-          const locked = chapter.id > unlocked || !chapter.ready;
+          const locked = !chapter.ready;
           const done = completed.includes(chapter.id);
           return (
             <button
