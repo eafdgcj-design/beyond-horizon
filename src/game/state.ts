@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 export type Quality = 'high' | 'medium' | 'low';
-export type Screen = 'menu' | 'chapters' | 'settings' | 'playing' | 'shop';
+export type Screen = 'menu' | 'chapters' | 'settings' | 'playing' | 'shop' | 'orbit' | 'surface';
 
 export interface Settings {
   quality: Quality;
@@ -30,6 +30,8 @@ export interface HudState {
 export interface AppState {
   screen: Screen;
   chapter: number | null;
+  /** Which world the open-world surface layer is showing. */
+  world: number | null;
   paused: boolean;
   settings: Settings;
   progress: Progress;
@@ -55,6 +57,7 @@ function readJson<T>(key: string, fallback: T): T {
 let state: AppState = {
   screen: 'menu',
   chapter: null,
+  world: null,
   paused: false,
   settings: readJson<Settings>(SETTINGS_KEY, defaultSettings),
   progress: readJson<Progress>(PROGRESS_KEY, { unlockedChapter: 0, completed: [] }),

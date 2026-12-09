@@ -56,6 +56,12 @@ export function Ship({ onUpdate, assist }: ShipProps) {
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 1 / 20);
+    const cam = camera as THREE.PerspectiveCamera;
+    const wantFov = cam.aspect < 1 ? 84 : 62;
+    if (Math.abs(cam.fov - wantFov) > 0.4) {
+      cam.fov = wantFov;
+      cam.updateProjectionMatrix();
+    }
     const sens = appStore.get().settings.lookSensitivity;
     const look = consumeLook();
 

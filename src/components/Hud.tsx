@@ -94,7 +94,7 @@ export function Hud({ onPause }: { onPause: () => void }) {
       </div>
 
       {/* objective strip: one compact line at the very top, auto-hides */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-2">
+      <div className="objective-strip pointer-events-none absolute inset-x-0 flex justify-center px-2">
         <button
           type="button"
           onClick={flashObjective}

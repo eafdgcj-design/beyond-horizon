@@ -3,9 +3,14 @@ import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MainMenu } from './ui/MainMenu';
 import { ChapterSelect } from './ui/ChapterSelect';
+import { DESTINATIONS, OrbitScene } from './scenes/OrbitScene';
+import { SurfaceScene } from './scenes/SurfaceScene';
 import { ShopScreen } from './ui/ShopScreen';
 import { SettingsPanel } from './ui/SettingsPanel';
 import { PauseMenu } from './ui/PauseMenu';
+import { pushToast } from './game/toast';
+import { ShipHub } from './ui/ShipHub';
+import { spendLandingFuel, useShip, wearHull } from './game/ship';
 import { CompletionCard } from './ui/CompletionCard';
 import { Hud } from './components/Hud';
 import { Joystick } from './components/Joystick';
@@ -50,11 +55,14 @@ export default function App() {
   const screen = useAppValue((s) => s.screen);
   const paused = useAppValue((s) => s.paused);
   const chapter = useAppValue((s) => s.chapter);
+  const world = useAppValue((s) => s.world);
   const quality = useAppValue((s) => s.settings.quality);
   const muted = useAppValue((s) => s.settings.muted);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [flightUi, setFlightUi] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const ship = useShip();
   useEffect(() => {
     const onFlight = (e: Event) => setFlightUi(Boolean((e as CustomEvent).detail));
     window.addEventListener('bh-flight', onFlight);
@@ -124,6 +132,7 @@ export default function App() {
         <MainMenu
           onStart={() => startChapter(0)}
           onChapters={() => appStore.set({ screen: 'chapters' })}
+          onJourney={() => appStore.set({ screen: 'orbit' })}
           onSettings={() => setSettingsOpen(true)}
           onShop={() => appStore.set({ screen: 'shop' })}
         />
@@ -133,6 +142,113 @@ export default function App() {
 
       {screen === 'chapters' && (
         <ChapterSelect onSelect={(id) => startChapter(id)} onBack={() => appStore.set({ screen: 'menu' })} />
+      )}
+
+      {screen === 'orbit' && (
+        <div className="absolute inset-0">
+          <GraphicsBoundary>
+            <Canvas
+              dpr={QUALITY[quality].dpr}
+              shadows
+              gl={{ antialias: false, powerPreference: 'high-performance', alpha: false }}
+              camera={{ fov: 62, near: 0.1, far: 4000, position: [0, 6, 22] }}
+              onCreated={({ gl }) => {
+                gl.toneMapping = THREE.ACESFilmicToneMapping;
+                gl.toneMappingExposure = 1.08;
+              }}
+            >
+              <Suspense fallback={null}>
+                <OrbitScene
+                  quality={quality}
+                  onLand={(id) => {
+                    const d = DESTINATIONS.find((x) => x.id === id);
+                    const dist = d ? Math.hypot(d.position[0], d.position[1], d.position[2]) : 0;
+                    if (!spendLandingFuel(dist)) {
+                      pushToast('وقود غير كافٍ للهبوط — اشحن من المركبة الأم', 'danger');
+                      return;
+                    }
+                    resetInput();
+                    audio.init();
+                    setHud({ objective: '', hint: '', prompt: null });
+                    appStore.set({ screen: 'surface', world: id, paused: false });
+                  }}
+                />
+              </Suspense>
+            </Canvas>
+          </GraphicsBoundary>
+          <TouchLook />
+          <Hud
+            onPause={() => {
+              appStore.set({ paused: true });
+              resetInput();
+            }}
+          />
+          <div className="safe-b pointer-events-none absolute inset-0 z-20">
+            <Joystick />
+            <div className="absolute bottom-4 right-4">
+              <ActionButtons mode="flight" />
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => appStore.set({ screen: 'menu' })}
+            className="pointer-events-auto absolute bottom-3 left-3 z-40 rounded-xl border border-white/20 bg-black/60 px-3 py-1.5 text-[11px] font-bold text-white/85 backdrop-blur"
+          >
+            القائمة
+          </button>
+          <button
+            type="button"
+            onClick={() => setHubOpen(true)}
+            className="hub-btn pointer-events-auto absolute z-40 rounded-xl border border-ice/40 bg-black/60 px-3 py-1.5 text-[11px] font-black text-ice backdrop-blur"
+          >
+            المركبة الأم · وقود {Math.round(ship.fuel)}%
+          </button>
+          {hubOpen && <ShipHub onClose={() => setHubOpen(false)} />}
+        </div>
+      )}
+
+      {screen === 'surface' && (
+        <div className="absolute inset-0">
+          <GraphicsBoundary>
+            <Canvas
+              dpr={QUALITY[quality].dpr}
+              shadows
+              gl={{ antialias: false, powerPreference: 'high-performance', alpha: false }}
+              camera={{ fov: 62, near: 0.1, far: 1600, position: [0, 4, 14] }}
+              onCreated={({ gl }) => {
+                gl.toneMapping = THREE.ACESFilmicToneMapping;
+                gl.toneMappingExposure = 1.08;
+              }}
+            >
+              <Suspense fallback={null}>
+                <SurfaceScene
+                  worldId={world ?? 1}
+                  quality={quality}
+                  onBoard={({ scrap, beacon }) => {
+                    wearHull(4);
+                    if (scrap > 0) pushToast('رجعت بخردة: ' + scrap, 'reward');
+                    if (beacon) pushToast('بيانات المنارة محفوظة', 'reward');
+                    resetInput();
+                    appStore.set({ screen: 'orbit', paused: false });
+                  }}
+                />
+              </Suspense>
+            </Canvas>
+          </GraphicsBoundary>
+          <TouchLook />
+          <Hud
+            onPause={() => {
+              appStore.set({ paused: true });
+              resetInput();
+            }}
+          />
+          <div className="safe-b pointer-events-none absolute inset-0 z-20">
+            <Joystick />
+            <div className="absolute bottom-4 right-4">
+              <ActionButtons mode="ground" />
+            </div>
+          </div>
+        </div>
       )}
 
       {screen === 'playing' && (

@@ -64,6 +64,26 @@ canvas {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Portrait phones: the top row of panels is taller, so the objective strip and
+   the hub button drop below it instead of stacking on top of each other. */
+.objective-strip {
+  top: 0;
+}
+.hub-btn {
+  top: 8px;
+  left: 12px;
+}
+@media (orientation: portrait) {
+  .objective-strip {
+    top: 108px;
+  }
+  .hub-btn {
+    top: auto;
+    bottom: 196px;
+    left: 10px;
+  }
+}
+
 input[type='range'] {
   accent-color: #8fd7ff;
 }

@@ -19,6 +19,7 @@ function Starfield() {
 export function MainMenu(props: {
   onStart: () => void;
   onChapters: () => void;
+  onJourney?: () => void;
   onSettings: () => void;
   onShop: () => void;
 }) {
@@ -49,10 +50,10 @@ export function MainMenu(props: {
       <div className="relative z-10 w-full max-w-[340px] space-y-2.5">
         <button
           type="button"
-          onClick={props.onStart}
+          onClick={props.onJourney ?? props.onStart}
           className="w-full rounded-2xl border border-ice/50 bg-gradient-to-l from-ice/30 to-ice/10 py-3.5 text-[15px] font-black text-white shadow-[0_0_28px_rgba(143,215,255,0.22)] active:scale-[0.99]"
         >
-          {hasProgress ? 'متابعة التدريب' : 'ابدأ التجربة'}
+          {props.onJourney ? 'ابدأ الرحلة' : hasProgress ? 'متابعة التدريب' : 'ابدأ التجربة'}
         </button>
         <button
           type="button"
@@ -76,7 +77,7 @@ export function MainMenu(props: {
           الإعدادات
         </button>
         <p className="pt-1 text-center text-[10px] leading-relaxed text-white/35">
-          التدريب والفصول الأربعة متاحة من شاشة «اختيار الفصل». التقدّم والجودة والصوت محفوظين على جهازك.
+          «ابدأ الرحلة» يفتح خريطة الفضاء بالمركبة الأم. الفصول الأربعة متاحة كتنقّل سريع من «اختيار الفصل». التقدّم والجودة والصوت محفوظين على جهازك.
           {hasProgress ? ` تقدّمك محفوظ (${nextChapter === 0 ? 'التدريب مكتمل' : 'جاهز'}).` : ''}
         </p>
         <div className="flex items-center justify-center gap-2 pt-1">

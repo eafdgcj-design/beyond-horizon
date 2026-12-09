@@ -1,0 +1,532 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { useFrame, useThree } from '@react-three/fiber';
+import { Player, type Interactable } from '../components/Player';
+import { Pickups, PICKUP_LABEL, type PickupSpot } from '../components/Pickups';
+import { SkyDome } from '../components/SkyDome';
+import { Effects } from './Effects';
+import { setHud, type Quality } from '../game/state';
+import { addCollider } from '../systems/colliders';
+import { addCredits } from '../game/progression';
+import { pushToast } from '../game/toast';
+import { audio } from '../systems/audio';
+
+export interface SurfaceWorld {
+  id: number;
+  name: string;
+  gravity: number;
+  vacuum: boolean;
+  sky: [string, string];
+  ground: string;
+  ground2: string;
+  accent: string;
+  seed: number;
+  size: number;
+}
+
+export const SURFACE_WORLDS: Record<number, SurfaceWorld> = {
+  1: {
+    id: 1,
+    name: 'محطة إنديورانس',
+    gravity: 0.6,
+    vacuum: true,
+    sky: ['#01030a', '#0b1726'],
+    ground: '#5a6270',
+    ground2: '#8a93a3',
+    accent: '#8ecbff',
+    seed: 1.7,
+    size: 620,
+  },
+  2: {
+    id: 2,
+    name: 'الكوكب المائي',
+    gravity: 1.3,
+    vacuum: false,
+    sky: ['#04121a', '#0d3a4d'],
+    ground: '#2c4a52',
+    ground2: '#4d7a80',
+    accent: '#7fd8ff',
+    seed: 4.2,
+    size: 700,
+  },
+  3: {
+    id: 3,
+    name: 'الكوكب الجليدي',
+    gravity: 0.8,
+    vacuum: false,
+    sky: ['#0a1520', '#33505f'],
+    ground: '#a8c4cf',
+    ground2: '#e6f6ff',
+    accent: '#cfeeff',
+    seed: 8.9,
+    size: 680,
+  },
+  4: {
+    id: 4,
+    name: 'غارغانتوا',
+    gravity: 1.6,
+    vacuum: true,
+    sky: ['#05040a', '#1a1220'],
+    ground: '#3a3038',
+    ground2: '#6b5a5f',
+    accent: '#ffcf6a',
+    seed: 13.3,
+    size: 700,
+  },
+};
+
+/** Deterministic ground height for a world: rolling hills, ridges and a carved canyon. */
+export function makeFloor(seed: number) {
+  return (x: number, z: number) => {
+    const s = seed;
+    const hills = Math.sin(x * 0.013 + s) * Math.cos(z * 0.011 - s) * 11;
+    const ridges = Math.sin(x * 0.047 + s * 2.1) * Math.cos(z * 0.039 + s) * 3.1;
+    const dunes = Math.sin((x + z) * 0.0075 + s * 3.3) * 7;
+    const canyon = Math.exp(-Math.pow((x - 70) / 34, 2)) * -13;
+    const crater = Math.exp(-((x + 150) ** 2 + (z - 130) ** 2) / 5200) * -9;
+    return hills + ridges + dunes + canyon + crater;
+  };
+}
+
+function rng(seed: number) {
+  let a = Math.floor(seed * 1000) % 2147483647;
+  if (a <= 0) a += 2147483646;
+  return () => {
+    a = (a * 16807) % 2147483647;
+    return a / 2147483647;
+  };
+}
+
+function Terrain({ floor, world }: { floor: (x: number, z: number) => number; world: SurfaceWorld }) {
+  const seg = world.size > 660 ? 104 : 96;
+  const geo = useMemo(() => {
+    const g = new THREE.PlaneGeometry(world.size, world.size, seg, seg);
+    g.rotateX(-Math.PI / 2);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const colors: number[] = [];
+    const low = new THREE.Color(world.ground);
+    const high = new THREE.Color(world.ground2);
+    const tmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      const y = floor(x, z);
+      pos.setY(i, y);
+      const t = THREE.MathUtils.clamp((y + 12) / 34, 0, 1);
+      tmp.copy(low).lerp(high, t);
+      colors.push(tmp.r, tmp.g, tmp.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    g.computeVertexNormals();
+    return g;
+  }, [floor, seg, world.ground, world.ground2, world.size]);
+
+  return (
+    <mesh geometry={geo} receiveShadow>
+      <meshStandardMaterial vertexColors roughness={0.95} metalness={0.05} flatShading />
+    </mesh>
+  );
+}
+
+function Rock({
+  x,
+  z,
+  y,
+  scale,
+  color,
+  tall,
+}: {
+  x: number;
+  z: number;
+  y: number;
+  scale: number;
+  color: string;
+  tall: boolean;
+}) {
+  const ref = useRef<THREE.Mesh>(null);
+  useEffect(() => {
+    if (ref.current && scale > 2.2) addCollider(ref.current);
+  }, [scale]);
+  return (
+    <mesh ref={ref} position={[x, y + (tall ? scale * 1.6 : scale * 0.5), z]} castShadow receiveShadow>
+      {tall ? (
+        <coneGeometry args={[scale * 0.72, scale * 4.2, 6]} />
+      ) : (
+        <dodecahedronGeometry args={[scale, 0]} />
+      )}
+      <meshStandardMaterial color={color} roughness={0.9} flatShading />
+    </mesh>
+  );
+}
+
+/** Landmarks: spires, a rock arch, a crashed hulk. Nothing is an empty plaza. */
+function Landmarks({ floor, world }: { floor: (x: number, z: number) => number; world: SurfaceWorld }) {
+  const items = useMemo(() => {
+    const r = rng(world.seed);
+    const out: { x: number; z: number; y: number; scale: number; tall: boolean }[] = [];
+    for (let i = 0; i < 96; i += 1) {
+      const ang = r() * Math.PI * 2;
+      const dist = 14 + r() * (world.size * 0.4);
+      const x = Math.cos(ang) * dist;
+      const z = Math.sin(ang) * dist;
+      out.push({ x, z, y: floor(x, z), scale: 0.6 + r() * 3.2, tall: r() > 0.68 });
+    }
+    return out;
+  }, [floor, world.seed, world.size]);
+
+  const hulk = useMemo(() => {
+    const x = -110;
+    const z = -120;
+    return { x, z, y: floor(x, z) };
+  }, [floor]);
+
+  return (
+    <group>
+      {items.map((it, i) => (
+        <Rock key={i} {...it} color={i % 3 === 0 ? world.ground2 : world.ground} />
+      ))}
+      {/* crashed hull to explore */}
+      <group position={[hulk.x, hulk.y, hulk.z]} rotation={[0.12, 0.7, 0.34]}>
+        <mesh position={[0, 2.2, 0]} castShadow receiveShadow>
+          <boxGeometry args={[13, 4.2, 5]} />
+          <meshStandardMaterial color="#5c6674" roughness={0.7} metalness={0.45} />
+        </mesh>
+        <mesh position={[6.4, 1.4, 0]} rotation={[0, 0, -0.5]} castShadow>
+          <boxGeometry args={[5, 2.6, 4]} />
+          <meshStandardMaterial color="#39424e" roughness={0.8} metalness={0.3} />
+        </mesh>
+        <mesh position={[-2, 5.1, 0]} castShadow>
+          <cylinderGeometry args={[0.5, 0.5, 7, 8]} />
+          <meshStandardMaterial color="#8892a0" metalness={0.6} roughness={0.5} />
+        </mesh>
+        <pointLight position={[0, 3.4, 0]} color="#ff8a4c" intensity={6} distance={26} />
+      </group>
+      {/* rock arch gateway */}
+      <group position={[70, floor(70, 60), 60]}>
+        <mesh position={[-7, 7, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[2.6, 4, 15, 7]} />
+          <meshStandardMaterial color={world.ground} flatShading roughness={0.95} />
+        </mesh>
+        <mesh position={[7, 7, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[2.6, 4, 15, 7]} />
+          <meshStandardMaterial color={world.ground} flatShading roughness={0.95} />
+        </mesh>
+        <mesh position={[0, 15.4, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+          <cylinderGeometry args={[2.4, 2.4, 16, 7]} />
+          <meshStandardMaterial color={world.ground2} flatShading roughness={0.95} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** The mothership on the ground: your hub, refuel and way home. */
+function Lander({ y, accent, near }: { y: number; accent: string; near: boolean }) {
+  const glow = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!glow.current) return;
+    const m = glow.current.material as THREE.MeshStandardMaterial;
+    m.emissiveIntensity = 1.4 + Math.sin(state.clock.elapsedTime * 3) * (near ? 1.6 : 0.6);
+  });
+  return (
+    <group position={[0, y, -8]}>
+      {/* hull */}
+      <mesh position={[0, 3.6, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[3.1, 3.7, 6.4, 12]} />
+        <meshStandardMaterial color="#b9c4d2" roughness={0.45} metalness={0.65} />
+      </mesh>
+      {/* nose cone */}
+      <mesh position={[0, 8.1, 0]} castShadow>
+        <coneGeometry args={[3.1, 3.4, 12]} />
+        <meshStandardMaterial color="#dfe8f2" roughness={0.35} metalness={0.7} />
+      </mesh>
+      {/* accent band */}
+      <mesh position={[0, 5.4, 0]} castShadow>
+        <cylinderGeometry args={[3.16, 3.2, 0.55, 12]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.7} roughness={0.4} metalness={0.5} />
+      </mesh>
+      {/* cockpit windows */}
+      {[0, 1, 2, 3].map((i) => {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        return (
+          <mesh key={i} position={[Math.sin(a) * 2.5, 6.5, Math.cos(a) * 2.5]} rotation={[0, a, 0]}>
+            <boxGeometry args={[1.15, 0.85, 0.14]} />
+            <meshStandardMaterial color="#0a2436" emissive="#2f7fb5" emissiveIntensity={1.1} metalness={0.4} roughness={0.2} />
+          </mesh>
+        );
+      })}
+      {/* landing legs */}
+      {[0, 1, 2, 3].map((i) => {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        return (
+          <group key={i} position={[Math.sin(a) * 3.1, 0.9, Math.cos(a) * 3.1]} rotation={[0, -a, 0.32]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.28, 0.34, 3.2, 6]} />
+              <meshStandardMaterial color="#4b5563" metalness={0.7} roughness={0.4} />
+            </mesh>
+            <mesh position={[0, -1.65, 0]} castShadow>
+              <cylinderGeometry args={[0.75, 0.55, 0.35, 8]} />
+              <meshStandardMaterial color="#2f3742" metalness={0.6} roughness={0.5} />
+            </mesh>
+          </group>
+        );
+      })}
+      {/* engine bells */}
+      {[-1.6, 1.6].map((sx) => (
+        <mesh key={sx} position={[sx, 0.55, 0]} castShadow>
+          <cylinderGeometry args={[0.85, 1.15, 1.4, 10, 1, true]} />
+          <meshStandardMaterial color="#6b7280" metalness={0.8} roughness={0.35} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
+      {/* beacon light */}
+      <mesh ref={glow} position={[0, 10.1, 0]}>
+        <sphereGeometry args={[0.4, 10, 10]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={2} />
+      </mesh>
+      <pointLight position={[0, 3, 0]} color={accent} intensity={near ? 26 : 14} distance={36} />
+    </group>
+  );
+}
+
+/** Survey beacon: the first real objective on every surface. */
+function Beacon({ position, done }: { position: THREE.Vector3; done: boolean }) {
+  const ring = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!ring.current) return;
+    ring.current.rotation.y = state.clock.elapsedTime * 1.2;
+    ring.current.rotation.x = Math.PI / 2 + Math.sin(state.clock.elapsedTime) * 0.2;
+  });
+  const color = done ? '#6dffb0' : '#ffb45c';
+  return (
+    <group position={position}>
+      <mesh position={[0, 2.6, 0]} castShadow>
+        <cylinderGeometry args={[0.22, 0.3, 5.2, 8]} />
+        <meshStandardMaterial color="#8e98a6" metalness={0.6} roughness={0.5} />
+      </mesh>
+      <mesh position={[0, 5.5, 0]}>
+        <octahedronGeometry args={[0.62, 0]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={2.4} />
+      </mesh>
+      <mesh ref={ring} position={[0, 5.5, 0]}>
+        <torusGeometry args={[1.5, 0.06, 6, 24]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.6} />
+      </mesh>
+      <pointLight position={[0, 5.5, 0]} color={color} intensity={16} distance={30} />
+    </group>
+  );
+}
+
+/** Keeps the shadow-casting sun centred on the player so shadows never drop out. */
+function Sun({ target, color }: { target: THREE.Vector3; color: string }) {
+  const light = useRef<THREE.DirectionalLight>(null);
+  useFrame(() => {
+    if (!light.current) return;
+    light.current.position.set(target.x + 70, target.y + 95, target.z + 55);
+    light.current.target.position.copy(target);
+    light.current.target.updateMatrixWorld();
+  });
+  return (
+    <>
+      <directionalLight
+        ref={light}
+        intensity={2.3}
+        color={color}
+        castShadow
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-near={1}
+        shadow-camera-far={320}
+        shadow-camera-left={-70}
+        shadow-camera-right={70}
+        shadow-camera-top={70}
+        shadow-camera-bottom={-70}
+        shadow-bias={-0.0012}
+      />
+      <ambientLight intensity={0.42} />
+      <hemisphereLight args={[color, '#0a1018', 0.5]} />
+    </>
+  );
+}
+
+export function SurfaceScene({
+  worldId,
+  quality,
+  onBoard,
+}: {
+  worldId: number;
+  quality: Quality;
+  onBoard: (result: { scrap: number; beacon: boolean }) => void;
+}) {
+  const world = SURFACE_WORLDS[worldId] ?? SURFACE_WORLDS[1];
+  const floor = useMemo(() => makeFloor(world.seed), [world.seed]);
+  const { camera } = useThree();
+  const playerPos = useMemo(() => new THREE.Vector3(0, floor(0, 0), 0), [floor]);
+  const api = useRef<{
+    position: THREE.Vector3;
+    damage: (n: number) => void;
+    refill: () => void;
+    refillOxygen: () => void;
+    refillFuel: () => void;
+    heal: (n: number) => void;
+  } | null>(null);
+  const [beaconDone, setBeaconDone] = useState(false);
+  const [scrap, setScrap] = useState(0);
+  const nearShip = useRef(false);
+  const hudTimer = useRef(0);
+
+  const beaconPos = useMemo(() => new THREE.Vector3(150, floor(150, -170), -170), [floor]);
+  const shipPos = useMemo(() => new THREE.Vector3(0, floor(0, -8), -8), [floor]);
+
+  const spots = useMemo<PickupSpot[]>(() => {
+    const r = rng(world.seed + 5.5);
+    const out: PickupSpot[] = [];
+    for (let i = 0; i < 9; i += 1) {
+      const ang = r() * Math.PI * 2;
+      const dist = 24 + r() * 190;
+      const x = Math.cos(ang) * dist;
+      const z = Math.sin(ang) * dist;
+      out.push({ kind: 'scrap', x, z, y: floor(x, z) });
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const x = -30 - r() * 150;
+      const z = 20 + r() * 150;
+      out.push({ kind: 'oxygen', x, z, y: floor(x, z) });
+    }
+    for (let i = 0; i < 2; i += 1) {
+      const x = 40 + r() * 120;
+      const z = 40 + r() * 120;
+      out.push({ kind: 'fuel', x, z, y: floor(x, z) });
+    }
+    out.push({ kind: 'repair', x: -110 + 4, z: -120 + 6, y: floor(-106, -114) });
+    return out;
+  }, [floor, world.seed]);
+
+  useEffect(() => {
+    audio.init();
+    audio.setAmbientLevel(0.3);
+    camera.far = 1600;
+    camera.updateProjectionMatrix();
+    setHud({
+      objective: 'انزل واستكشف: فعّل منارة المسح',
+      hint: 'اتبع الضوء البرتقالي — المسافة تظهر في الشريط',
+      prompt: null,
+      gravity: world.gravity,
+      sticky: true,
+    });
+    return () => audio.setAmbientLevel(0);
+  }, [camera, world.gravity]);
+
+  const interactables = useMemo<Interactable[]>(() => {
+    const list: Interactable[] = [
+      {
+        position: shipPos,
+        label: 'الصعود للمركبة الأم',
+        radius: 9,
+        onInteract: () => {
+          audio.chime();
+          onBoard({ scrap, beacon: beaconDone });
+        },
+      },
+    ];
+    if (!beaconDone) {
+      list.push({
+        position: beaconPos,
+        label: 'تشغيل منارة المسح',
+        radius: 4.2,
+        onInteract: () => {
+          setBeaconDone(true);
+          addCredits(40);
+          audio.chime();
+          pushToast('المنارة اشتغلت +40', 'reward');
+        },
+      });
+    }
+    return list;
+  }, [beaconDone, beaconPos, shipPos, scrap, onBoard]);
+
+  useFrame((_, delta) => {
+    if (api.current) playerPos.copy(api.current.position);
+    const gap = playerPos.distanceTo(shipPos);
+    nearShip.current = gap < 11;
+    hudTimer.current += delta;
+    if (hudTimer.current < 0.12) return;
+    hudTimer.current = 0;
+
+    const toBeacon = Math.round(playerPos.distanceTo(beaconPos));
+    const objective = !beaconDone
+      ? 'فعّل منارة المسح — ' + toBeacon + ' م'
+      : scrap < 4
+        ? 'اجمع خردة من السطح (' + scrap + '/4) وارجع للمركبة الأم'
+        : 'ارجع للمركبة الأم واقلع';
+    setHud({
+      objective,
+      hint: nearShip.current ? 'اضغط زر تفاعل للصعود والتحم بالمركبة الأم' : 'المركبة الأم هي مركزك: إصلاح وشحن ووجهة جديدة',
+      prompt: nearShip.current ? 'الصعود للمركبة الأم' : null,
+      gravity: world.gravity,
+      sticky: true,
+    });
+    (window as unknown as Record<string, unknown>).__bhSurface = {
+      world: world.id,
+      x: +playerPos.x.toFixed(1),
+      z: +playerPos.z.toFixed(1),
+      toShip: +gap.toFixed(1),
+      toBeacon,
+      beaconDone,
+      scrap,
+    };
+  });
+
+  return (
+    <>
+      <color attach="background" args={[world.sky[0]]} />
+      <fogExp2 attach="fog" args={[world.sky[1], 0.0022]} />
+      <SkyDome top={world.sky[0]} bottom={world.sky[1]} radius={1500} />
+      <Sun target={playerPos} color={world.id === 4 ? '#ffd9a8' : '#fff4e2'} />
+      <Terrain floor={floor} world={world} />
+      <Landmarks floor={floor} world={world} />
+      <Lander y={shipPos.y} accent={world.accent} near={nearShip.current} />
+      <Beacon position={beaconPos} done={beaconDone} />
+      <Pickups
+        spots={spots}
+        playerPosition={playerPos}
+        height={floor}
+        onCollect={(kind) => {
+          if (kind === 'oxygen') {
+            api.current?.refillOxygen();
+            pushToast('+' + PICKUP_LABEL.oxygen, 'reward');
+          } else if (kind === 'fuel') {
+            api.current?.refillFuel();
+            pushToast('+' + PICKUP_LABEL.fuel, 'reward');
+          } else if (kind === 'repair') {
+            api.current?.heal(25);
+            pushToast('+' + PICKUP_LABEL.repair, 'reward');
+          } else {
+            addCredits(10);
+            setScrap((s) => s + 1);
+            pushToast('خردة +10', 'reward');
+          }
+          audio.chime();
+        }}
+      />
+      <Player
+        gravity={world.gravity}
+        vacuum={world.vacuum}
+        spawn={[0, 0, 4]}
+        floor={floor}
+        clampXZ={(p) => {
+          const lim = world.size / 2 - 12;
+          p.x = THREE.MathUtils.clamp(p.x, -lim, lim);
+          p.z = THREE.MathUtils.clamp(p.z, -lim, lim);
+        }}
+        interactables={interactables}
+        onReady={(a) => {
+          api.current = a;
+          (window as unknown as Record<string, unknown>).__bhTeleport = (x: number, z: number) => {
+            a.position.set(x, floor(x, z) + 0.2, z);
+          };
+        }}
+      />
+      <Effects quality={quality} />
+    </>
+  );
+}

@@ -292,7 +292,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       oxygen.current = stats.current.maxOxygen;
       fuel.current = stats.current.maxFuel;
       pos.copy(checkpoint.current);
-      pos.y = terrainHeight(pos.x, pos.z) + 0.1;
+      pos.y = floorAt(pos.x, pos.z) + 0.1;
       pushToast('عدت لآخر نقطة تحقق', 'danger');
       vel.set(0, 0, 0);
       camInit.current = false;
@@ -309,6 +309,15 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
     });
     audio.setJet(jettingRef.current);
 
+    // Portrait phones need a wider vertical lens so the character and the
+    // ground ahead stay readable instead of filling the frame.
+    const cam = camera as THREE.PerspectiveCamera;
+    const wantFov = cam.aspect < 1 ? 84 : 62;
+    if (Math.abs(cam.fov - wantFov) > 0.4) {
+      cam.fov = wantFov;
+      cam.updateProjectionMatrix();
+    }
+
     tmp.pivot.set(pos.x, pos.y + PLAYER.eyeHeight - 0.15, pos.z);
     const cp = Math.cos(camPitch.current);
     const sp = Math.sin(camPitch.current);
@@ -323,7 +332,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
     if (hits.length > 0) finalDist = Math.max(minDist, hits[0].distance - 0.35);
 
     tmp.camTarget.copy(tmp.pivot).addScaledVector(tmp.rayDir, finalDist).addScaledVector(tmp.right, 0.62);
-    tmp.camTarget.y = Math.max(tmp.camTarget.y, terrainHeight(tmp.camTarget.x, tmp.camTarget.z) + 0.75);
+    tmp.camTarget.y = Math.max(tmp.camTarget.y, floorAt(tmp.camTarget.x, tmp.camTarget.z) + 0.75);
 
     if (!camInit.current) {
       camSmooth.copy(tmp.camTarget);
