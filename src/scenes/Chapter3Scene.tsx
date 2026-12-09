@@ -19,6 +19,16 @@ const NODE_SPOTS: [number, number][] = [
   [-4, -52],
 ];
 const GENERATOR_SPOT: [number, number] = [-6, -22];
+const SIGNAL_SPOTS: [number, number][] = [
+  [11, -2],
+  [-15, -14],
+  [-4, -27],
+];
+const BACKUP_SPOTS: [number, number][] = [
+  [-21, -31],
+  [9, -41],
+];
+const ROBOT_SPOT: [number, number] = [17, -33];
 
 function iceHeight(x: number, z: number) {
   return terrainHeight(x, z) * 0.8 + Math.sin(x * 0.07) * Math.cos(z * 0.05) * 1.1;
@@ -216,9 +226,94 @@ function Generator({ position, on }: { position: THREE.Vector3; on: boolean }) {
   );
 }
 
+function SignalMarker({ position, reached }: { position: THREE.Vector3; reached: boolean }) {
+  const ring = useRef<THREE.Mesh>(null);
+  useFrame((state) => {
+    if (!ring.current) return;
+    ring.current.rotation.z = state.clock.elapsedTime * (reached ? 3 : 1.4);
+    ring.current.scale.setScalar(reached ? 1 : 1 + Math.sin(state.clock.elapsedTime * 3) * 0.1);
+  });
+  const tone = reached ? '#5dffa1' : '#4dd6ff';
+  return (
+    <group position={position}>
+      <mesh position={[0, 1.1, 0]}>
+        <cylinderGeometry args={[0.18, 0.28, 2.2, 6]} />
+        <meshStandardMaterial color="#46525c" roughness={0.6} metalness={0.5} />
+      </mesh>
+      <mesh ref={ring} position={[0, 2.4, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.85, 0.07, 8, 22]} />
+        <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={2.6} />
+      </mesh>
+      <pointLight color={tone} intensity={reached ? 2 : 7} distance={20} position={[0, 2.4, 0]} />
+    </group>
+  );
+}
+
+function GuardRobot({
+  active,
+  playerPosition,
+  onHit,
+}: {
+  active: boolean;
+  playerPosition: THREE.Vector3;
+  onHit: (damage: number) => void;
+}) {
+  const body = useRef<THREE.Group>(null);
+  const cool = useRef(0);
+  const pos = useRef(new THREE.Vector3(17, 0, -33));
+  useFrame((state, dt) => {
+    if (!body.current) return;
+    const d = Math.min(dt, 0.05);
+    cool.current = Math.max(0, cool.current - d);
+    if (!active) {
+      body.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.6) * 0.4;
+      return;
+    }
+    const dir = new THREE.Vector3(playerPosition.x - pos.current.x, 0, playerPosition.z - pos.current.z);
+    const dist = dir.length();
+    if (dist > 0.01) dir.multiplyScalar(1 / dist);
+    pos.current.addScaledVector(dir, 4.1 * d);
+    pos.current.y = iceHeight(pos.current.x, pos.current.z);
+    body.current.position.copy(pos.current);
+    body.current.rotation.y = Math.atan2(dir.x, dir.z);
+    if (cool.current <= 0 && dist < 3.6) {
+      cool.current = 2;
+      onHit(12);
+      pushToast('الروبوت ضربك', 'danger');
+    }
+  });
+  const tone = active ? '#ff5a4d' : '#3f4a52';
+  return (
+    <group ref={body} position={[17, iceHeight(17, -33), -33]}>
+      <mesh position={[0, 1.5, 0]} castShadow>
+        <boxGeometry args={[1.5, 2.2, 1.1]} />
+        <meshStandardMaterial color="#5d6a73" roughness={0.5} metalness={0.7} />
+      </mesh>
+      <mesh position={[0, 2.9, 0]}>
+        <boxGeometry args={[0.9, 0.7, 0.8]} />
+        <meshStandardMaterial color="#3c464e" roughness={0.4} metalness={0.8} />
+      </mesh>
+      <mesh position={[0, 2.9, 0.45]}>
+        <boxGeometry args={[0.6, 0.16, 0.06]} />
+        <meshStandardMaterial color={tone} emissive={tone} emissiveIntensity={active ? 3 : 0.4} />
+      </mesh>
+      {[-0.45, 0.45].map((x) => (
+        <mesh key={x} position={[x, 0.45, 0]}>
+          <boxGeometry args={[0.3, 0.9, 0.4]} />
+          <meshStandardMaterial color="#4a555d" roughness={0.6} metalness={0.6} />
+        </mesh>
+      ))}
+      <pointLight color={tone} intensity={active ? 8 : 0.6} distance={20} position={[0, 2.9, 0.6]} />
+    </group>
+  );
+}
+
 export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
   const [nodes, setNodes] = useState<boolean[]>([false, false, false]);
   const [generatorOn, setGeneratorOn] = useState(false);
+  const [backups, setBackups] = useState<boolean[]>([false, false]);
+  const [signalIdx, setSignalIdx] = useState(0);
+  const [coreTaken, setCoreTaken] = useState(false);
   const [done, setDone] = useState(false);
   const playerApi = useRef<{
     position: THREE.Vector3;
@@ -227,7 +322,15 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
     drainOxygen?: (amount: number) => void;
   } | null>(null);
   const stormOn = useRef(false);
-  const mirror = useRef({ nodes: [false, false, false], generator: false, done: false });
+  const mirror = useRef({
+    nodes: [false, false, false],
+    generator: false,
+    backups: [false, false],
+    signal: 0,
+    core: false,
+    done: false,
+  });
+  const playerPosRef = useRef(new THREE.Vector3());
   const hudTimer = useRef(0);
 
   const stationPos = useMemo(() => new THREE.Vector3(STATION[0], iceHeight(STATION[0], STATION[1]), STATION[1]), []);
@@ -237,6 +340,18 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
   );
   const generatorPos = useMemo(
     () => new THREE.Vector3(GENERATOR_SPOT[0], iceHeight(GENERATOR_SPOT[0], GENERATOR_SPOT[1]), GENERATOR_SPOT[1]),
+    []
+  );
+  const signalPositions = useMemo(
+    () => SIGNAL_SPOTS.map(([x, z]) => new THREE.Vector3(x, iceHeight(x, z), z)),
+    []
+  );
+  const backupPositions = useMemo(
+    () => BACKUP_SPOTS.map(([x, z]) => new THREE.Vector3(x, iceHeight(x, z), z)),
+    []
+  );
+  const robotPos = useMemo(
+    () => new THREE.Vector3(ROBOT_SPOT[0], iceHeight(ROBOT_SPOT[0], ROBOT_SPOT[1]), ROBOT_SPOT[1]),
     []
   );
   const consolePos = useMemo(
@@ -270,31 +385,54 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
+    const pp = playerApi.current?.position;
+    if (pp) {
+      playerPosRef.current.copy(pp);
+      if (mirror.current.signal < signalPositions.length) {
+        const target = signalPositions[mirror.current.signal];
+        if (Math.hypot(pp.x - target.x, pp.z - target.z) < 7) {
+          mirror.current.signal += 1;
+          setSignalIdx(mirror.current.signal);
+          audio.lock();
+          addCredits(20);
+          pushToast('+20', 'reward');
+        }
+      }
+    }
     hudTimer.current += dt;
     if (hudTimer.current < 0.25) return;
     hudTimer.current = 0;
     const p = playerApi.current?.position;
     const m = mirror.current;
     const lit = m.nodes.filter(Boolean).length;
-    let objective = 'اتبع نبض الإشارة للوصول إلى المحطة المهجورة';
+    const signalDone = m.signal >= signalPositions.length;
+    let objective = 'اتبع نبض الإشارة — ' + Math.min(m.signal, signalPositions.length) + ' من ' + signalPositions.length;
     let hint = 'الجاذبية 0.80G — قفزاتك أطول، استغلها لتجاوز الشقوق';
-    if (p) {
-      const d = Math.hypot(p.x - stationPos.x, p.z - stationPos.z);
-      if (d > 14) hint = 'إشارة الراديو: ' + d.toFixed(0) + ' م — اتبع الضوء الأزرق النابض';
+    if (!signalDone && p) {
+      const target = signalPositions[m.signal];
+      const d = Math.hypot(p.x - target.x, p.z - target.z);
+      hint = 'أقرب علامة إشارة على ' + d.toFixed(0) + ' م — اتبع الحلقة الزرقاء النابضة';
     }
-    if (lit > 0 || m.generator || true) {
-      if (!allNodes && p && Math.hypot(p.x - stationPos.x, p.z - stationPos.z) < 40) {
+    if (signalDone) {
+      if (!allNodes) {
         objective = 'أعد تشغيل عقد الطاقة الثلاث — ' + lit + ' من 3';
         hint = 'اضغط تفاعل عند كل عقدة';
+      } else if (!m.generator) {
+        objective = 'شغّل المولّد الرئيسي';
+        hint = 'اضغط تفاعل عند المولّد أمام المحطة';
+      } else {
+        const on = m.backups.filter(Boolean).length;
+        if (on < 2) {
+          objective = 'شغّل المولّدات الاحتياطية — ' + on + ' من 2';
+          hint = 'المولّدان على طرفي الحقل، وراهم متاهة الكهوف الجليدية';
+        } else if (!m.core) {
+          objective = 'خُد قلب الطاقة من الروبوت المعطّل';
+          hint = 'الروبوت بيحرس القلب — خُده واهرب بسرعة، هيصحى ويطاردك';
+        } else {
+          objective = 'أعد تشغيل جهاز الإرسال';
+          hint = 'اضغط تفاعل عند لوحة المحطة';
+        }
       }
-    }
-    if (allNodes && !m.generator) {
-      objective = 'شغّل المولّد الرئيسي';
-      hint = 'اضغط تفاعل عند المولّد أمام المحطة';
-    }
-    if (m.generator) {
-      objective = 'أعد تشغيل جهاز الإرسال';
-      hint = 'اضغط تفاعل عند لوحة المحطة';
     }
     if (stormOn.current) hint = 'عاصفة جليدية — الرؤية شبه معدومة والأكسجين بينفد أسرع';
     setHud({ objective, hint, gravity: 0.8 });
@@ -354,6 +492,39 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       });
     }
     if (generatorOn) {
+      backupPositions.forEach((pos, i) => {
+        if (backups[i]) return;
+        list.push({
+          position: pos,
+          label: 'تشغيل مولّد احتياطي',
+          radius: 4,
+          onInteract: () => {
+            if (mirror.current.backups[i]) return;
+            mirror.current.backups = mirror.current.backups.map((v, idx) => (idx === i ? true : v));
+            setBackups((prev) => prev.map((v, idx) => (idx === i ? true : v)));
+            audio.lock();
+            addCredits(25);
+            pushToast('+25', 'reward');
+          },
+        });
+      });
+      if (!coreTaken) {
+        list.push({
+          position: new THREE.Vector3(robotPos.x, robotPos.y, robotPos.z - 2.2),
+          label: 'خذ قلب الطاقة',
+          radius: 3.6,
+          onInteract: () => {
+            mirror.current.core = true;
+            setCoreTaken(true);
+            audio.chime();
+            addCredits(35);
+            pushToast('+35', 'reward');
+            audio.rumble();
+          },
+        });
+      }
+    }
+    if (generatorOn && backups.every(Boolean) && coreTaken) {
       list.push({
         position: consolePos,
         label: 'إعادة تشغيل جهاز الإرسال',
@@ -362,7 +533,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       });
     }
     return list;
-  }, [allNodes, consolePos, done, generatorOn, generatorPos, nodePositions, nodes, stationPos]);
+  }, [allNodes, backups, backupPositions, consolePos, coreTaken, done, generatorOn, generatorPos, nodePositions, nodes, robotPos, stationPos]);
 
   return (
     <>
@@ -387,6 +558,19 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       {nodePositions.map((p, i) => (
         <PowerNode key={i} position={p} active={nodes[i]} />
       ))}
+      {signalPositions.map((p, i) => (
+        <SignalMarker key={i} position={p} reached={signalIdx > i} />
+      ))}
+      {backupPositions.map((p, i) => (
+        <Generator key={'b' + i} position={p} on={backups[i]} />
+      ))}
+      <GuardRobot active={coreTaken} playerPosition={playerPosRef.current} onHit={(d) => playerApi.current?.damage(d)} />
+      {!coreTaken && (
+        <mesh position={[robotPos.x, robotPos.y + 1.3, robotPos.z - 2.2]}>
+          <octahedronGeometry args={[0.6, 0]} />
+          <meshStandardMaterial color="#7ff2ff" emissive="#3ee0ff" emissiveIntensity={2.6} />
+        </mesh>
+      )}
       <Player
         gravity={0.8}
         vacuum
