@@ -149,6 +149,7 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
         hint: 'امشي جوه المحطة، اقرب من كل جهاز واضغط زر تفاعل',
         prompt: null,
         gravity: 0.6,
+        sticky: true,
       });
     }
     if (phase === 'debris') {
@@ -157,6 +158,7 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
         hint: 'الحطام بيتحرك بسرعة — تفاداه، والأكسجين بينفد في الممر المفتوح',
         prompt: null,
         gravity: 0.6,
+        sticky: true,
       });
       audio.rumble();
     }
@@ -232,6 +234,7 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
           hint: 'اقترب من فتحة الالتزام بسرعة أقل من 5 م/ث وزاوية أقل من 35°',
           prompt: null,
           gravity: 0,
+          sticky: true,
         });
       }
       return;
@@ -258,6 +261,7 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
         hint: 'السرعة النسبية ' + relSpeed.toFixed(1) + ' م/ث · المطلوب أقل من 5 م/ث',
         prompt: canDock ? 'التحام' : null,
         gravity: 0,
+        sticky: true,
       });
       window.__bh = {
         phase: 'approach',
