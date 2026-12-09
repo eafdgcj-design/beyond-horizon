@@ -76,6 +76,51 @@ function Rocks({ quality }: { quality: Quality }) {
   );
 }
 
+const ISLANDS: [number, number, number][] = [
+  [26, -20, 7.5],
+  [42, 8, 6],
+  [-42, 34, 8.5],
+  [58, -44, 9],
+];
+
+function Islands() {
+  return (
+    <group>
+      {ISLANDS.map(([x, z, r], i) => (
+        <mesh key={i} position={[x, terrainHeight(x, z) - r * 0.55, z]} castShadow>
+          <sphereGeometry args={[r, 12, 8]} />
+          <meshStandardMaterial color={i % 2 ? '#3c4a3c' : '#45503f'} roughness={0.95} metalness={0.05} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function BigWreck({ position }: { position: THREE.Vector3 }) {
+  return (
+    <group position={position} rotation={[0, 0.6, 0.22]}>
+      <mesh position={[0, 2.2, 0]} castShadow>
+        <boxGeometry args={[9, 3.4, 22]} />
+        <meshStandardMaterial color="#5a4a3c" roughness={0.85} metalness={0.35} />
+      </mesh>
+      <mesh position={[0, 4.4, -6]}>
+        <boxGeometry args={[5, 3, 8]} />
+        <meshStandardMaterial color="#4a3d31" roughness={0.9} metalness={0.3} />
+      </mesh>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <mesh key={i} position={[-4.6, 2.2, -8 + i * 4]}>
+          <boxGeometry args={[0.4, 3.8, 0.5]} />
+          <meshStandardMaterial color="#3b3026" roughness={0.9} metalness={0.4} />
+        </mesh>
+      ))}
+      <mesh position={[0, 1.2, 11.6]} rotation={[0.5, 0, 0]}>
+        <boxGeometry args={[2.4, 0.4, 6]} />
+        <meshStandardMaterial color="#6a5646" roughness={0.85} metalness={0.3} />
+      </mesh>
+    </group>
+  );
+}
+
 function Wreck({ position }: { position: THREE.Vector3 }) {
   return (
     <group position={position} rotation={[0, 0.6, 0]}>
@@ -323,6 +368,10 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
   const [activePylons, setActivePylons] = useState<boolean[]>([false, false, false]);
   const [boxFound, setBoxFound] = useState(false);
   const [capsuleSaved, setCapsuleSaved] = useState(false);
+  const [waveStage, setWaveStage] = useState<'idle' | 'active' | 'done'>('idle');
+  const waveStageRef = useRef<'idle' | 'active' | 'done'>('idle');
+  const waveLeft = useRef(20);
+  const waveStart = useRef(0);
   const [seqStep, setSeqStep] = useState(0);
   const [done, setDone] = useState(false);
   const waveZ = useRef(-120);
@@ -365,6 +414,23 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
 
+    if (waveStageRef.current === 'idle' && mirror.current.capsule) {
+      waveStageRef.current = 'active';
+      waveStart.current = performance.now();
+      waveLeft.current = 20;
+      setWaveStage('active');
+      audio.rumble();
+    } else if (waveStageRef.current === 'active') {
+      waveLeft.current = 20 - (performance.now() - waveStart.current) / 1000;
+      if (waveLeft.current <= 0) {
+        waveStageRef.current = 'done';
+        setWaveStage('done');
+        addCredits(40);
+        pushToast('+40', 'reward');
+        audio.chime();
+      }
+    }
+
     waveTimer.current += dt;
     if (!waveActive.current && waveTimer.current > 8) {
       waveActive.current = true;
@@ -400,7 +466,14 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       const litAll = litNow === 3;
       let objective = m.capsule ? 'ابحث عن الصندوق الأسود قرب الحطام' : 'أنقذ كبسولة النجاة قبل ما تجرفها الأمواج';
       let hint = 'موجات المد تجرف كل ما يلامس الماء — ابقَ على المرتفعات';
-      if (m.capsule && !m.boxFound) hint = 'الكبسولة على الجزيرة الضحلة شرق نقطة الهبوط';
+      if (m.capsule && !m.boxFound) {
+        if (waveStageRef.current === 'active') {
+          objective = 'تحدي الأمواج: اصمد فوق المرتفع — باقي ' + Math.max(0, Math.ceil(waveLeft.current)) + ' ثانية';
+          hint = 'اقفز بالدفع النفاث لما الموجة توصل، ماتنزلش للمية';
+        } else {
+          hint = 'الكبسولة على الجزيرة الضحلة شرق نقطة الهبوط';
+        }
+      }
       if (m.boxFound && !litAll) {
         objective = 'أشعل أعمدة الطاقة بالترتيب: ' + PYLON_NAMES[PYLON_ORDER[0]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[1]] + ' ← ' + PYLON_NAMES[PYLON_ORDER[2]] + ' — ' + litNow + ' من 3';
         hint = 'العمود المطلوب دلوقتي: ' + PYLON_NAMES[PYLON_ORDER[Math.min(m.step, 2)]] + ' — الترتيب الغلط يطفي كل الأعمدة';
@@ -453,7 +526,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
         },
       });
     }
-    if (capsuleSaved && !boxFound) {
+    if (capsuleSaved && waveStage === 'done' && !boxFound) {
       list.push({
         position: blackBoxPosition,
         label: 'فحص الصندوق الأسود',
@@ -510,7 +583,7 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       });
     }
     return list;
-  }, [activePylons, allLit, blackBoxPosition, boxFound, capsuleSaved, capsulePosition, pylonPositions, vehiclePosition, done]);
+  }, [activePylons, allLit, blackBoxPosition, boxFound, capsuleSaved, waveStage, capsulePosition, pylonPositions, vehiclePosition, done]);
 
   return (
     <>
@@ -532,6 +605,8 @@ export function Chapter2Scene({ quality, onComplete }: { quality: Quality; onCom
       <Ocean level={WATER_LEVEL} />
       <TidalWave zRef={waveZ} activeRef={waveActive} />
       <Wreck position={blackBoxPosition} />
+      <BigWreck position={new THREE.Vector3(-34, terrainHeight(-34, -26), -26)} />
+      <Islands />
       <Beacon position={beaconPosition} lit={allLit} />
       <BlackBox position={blackBoxPosition} taken={boxFound} />
       <Lander position={vehiclePosition} />
