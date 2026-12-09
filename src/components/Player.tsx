@@ -79,6 +79,8 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
   const health = useRef(stats.current.maxHealth);
   const shake = useRef(0);
   const o2Starving = useRef(0);
+  const o2Idle = useRef(0);
+  const o2Refilling = useRef(false);
   const checkpoint = useRef(new THREE.Vector3(spawn[0], floorAt(spawn[0], spawn[2]), spawn[2]));
   const checkpointTimer = useRef(0);
   const prevJump = useRef(false);
@@ -210,21 +212,30 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
 
     if (grounded.current) fuel.current = Math.min(stats.current.maxFuel, fuel.current + 9 * dt);
     if (vacuum) {
-      let drain = 1.5;
-      if (sprinting) drain += 1.1;
-      if (jetting) drain += 1.6;
-      oxygen.current = Math.max(0, oxygen.current - drain * dt);
-      if (oxygen.current <= 0) {
-        o2Starving.current += dt;
-        if (o2Starving.current > 1.4) {
-          o2Starving.current = 0;
-          const dealt = Math.max(1, Math.round(7 * stats.current.damageMult));
-          health.current = Math.max(0, health.current - dealt);
-          shake.current = Math.min(0.5, shake.current + 0.22);
-          pushToast('نفاد الأكسجين', 'danger');
+      // Slow, forgiving drain: a full tank lasts a whole trip, not a minute.
+      const still = grounded.current && Math.hypot(vel.x, vel.z) < 0.6;
+      o2Idle.current = still ? o2Idle.current + dt : 0;
+      const canRecharge = o2Idle.current > 1.6 && oxygen.current < stats.current.maxOxygen;
+      o2Refilling.current = canRecharge;
+      if (canRecharge) {
+        oxygen.current = Math.min(stats.current.maxOxygen, oxygen.current + 16 * dt);
+      } else {
+        let drain = 0.34;
+        if (sprinting) drain += 0.18;
+        if (jetting) drain += 0.3;
+        oxygen.current = Math.max(0, oxygen.current - drain * dt);
+        if (oxygen.current <= 0) {
+          // Running dry never kills: the suit just feels heavy until you stop and breathe.
+          o2Starving.current += dt;
+          if (o2Starving.current > 9) {
+            o2Starving.current = 0;
+            pushToast('قف ساكن ٢ ثانية عشان تترمّل', 'danger');
+          }
         }
       }
     } else {
+      o2Idle.current = 0;
+      o2Refilling.current = false;
       oxygen.current = Math.min(stats.current.maxOxygen, oxygen.current + 6 * dt);
     }
 
@@ -380,6 +391,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
         gravity,
         prompt,
         jet: jettingRef.current,
+        o2Refill: o2Refilling.current,
       });
       window.__bh = {
         pos: { x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2) },

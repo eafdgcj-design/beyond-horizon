@@ -68,9 +68,22 @@ export function Hud({ onPause }: { onPause: () => void }) {
         <div className="glass mt-2 rounded-2xl px-2.5 py-2">
           <div className="flex flex-col gap-1">
             <Vital label="الصحة" value={hud.health} />
-            <Vital label="الأكسجين" value={hud.oxygen} color="linear-gradient(90deg,#4fb3ff,#9ad9ff)" />
+            <Vital
+              label="الأكسجين"
+              value={hud.oxygen}
+              color={
+                hud.o2Refill
+                  ? 'linear-gradient(90deg,#37e0a2,#c9ffe6)'
+                  : 'linear-gradient(90deg,#4fb3ff,#9ad9ff)'
+              }
+            />
             <Vital label="الوقود" value={hud.fuel} color="linear-gradient(90deg,#ff9a3c,#ffd08a)" />
           </div>
+          {hud.o2Refill && (
+            <div className="pulse-soft mt-1 rounded-lg bg-emerald-400/20 px-2 py-0.5 text-center text-[9px] font-bold text-emerald-200">
+              ترميل الأكسجين
+            </div>
+          )}
         </div>
       </div>
 

@@ -23,6 +23,8 @@ export interface HudState {
   hint: string;
   prompt: string | null;
   jet: boolean;
+  /** The suit is standing still and recharging oxygen right now. */
+  o2Refill: boolean;
   /** Keeps the objective strip on screen instead of auto-hiding it. */
   sticky: boolean;
 }
@@ -130,6 +132,7 @@ export const hud: HudState = {
   prompt: null,
   sticky: false,
   jet: false,
+  o2Refill: false,
 };
 
 const hudListeners = new Set<() => void>();
