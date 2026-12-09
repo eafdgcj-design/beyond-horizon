@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { Player, type Interactable } from '../components/Player';
 import { SkyDome, DistantPlanet } from '../components/SkyDome';
 import { Effects } from './Effects';
@@ -220,7 +220,13 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
   const [nodes, setNodes] = useState<boolean[]>([false, false, false]);
   const [generatorOn, setGeneratorOn] = useState(false);
   const [done, setDone] = useState(false);
-  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void; refill?: () => void } | null>(null);
+  const playerApi = useRef<{
+    position: THREE.Vector3;
+    damage: (n: number) => void;
+    refill?: () => void;
+    drainOxygen?: (amount: number) => void;
+  } | null>(null);
+  const stormOn = useRef(false);
   const mirror = useRef({ nodes: [false, false, false], generator: false, done: false });
   const hudTimer = useRef(0);
 
@@ -245,6 +251,22 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
   }, []);
 
   const allNodes = nodes.every(Boolean);
+  const { scene } = useThree();
+
+  // Storm cycle: 10 s of whiteout every 30 s. It kills visibility and burns oxygen faster.
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const phase = (performance.now() / 1000) % 30;
+    const on = phase > 20;
+    stormOn.current = on;
+    const fog = scene.fog as THREE.Fog | null;
+    if (fog) {
+      const k = Math.min(1, dt * 1.6);
+      fog.near += ((on ? 5 : 22) - fog.near) * k;
+      fog.far += ((on ? 38 : 130) - fog.far) * k;
+    }
+    if (on) playerApi.current?.drainOxygen?.(1.2 * dt);
+  });
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -274,6 +296,7 @@ export function Chapter3Scene({ quality, onComplete }: { quality: Quality; onCom
       objective = 'أعد تشغيل جهاز الإرسال';
       hint = 'اضغط تفاعل عند لوحة المحطة';
     }
+    if (stormOn.current) hint = 'عاصفة جليدية — الرؤية شبه معدومة والأكسجين بينفد أسرع';
     setHud({ objective, hint, gravity: 0.8 });
   });
 
