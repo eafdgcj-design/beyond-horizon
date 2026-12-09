@@ -1,18 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Ship, type ShipHandle } from '../components/Ship';
+import { Player, type Interactable } from '../components/Player';
 import { SkyDome } from '../components/SkyDome';
 import { WormholePhase } from './WormholePhase';
+import { StationInterior, DebrisSpine, clampInterior } from './StationInterior';
 import { Effects } from './Effects';
 import { QUALITY } from '../game/quality';
 import { completeChapter, setHud, type Quality } from '../game/state';
 import { consumeInteract } from '../systems/input';
 import { audio } from '../systems/audio';
 import { addCredits } from '../game/progression';
+import { pushToast } from '../game/toast';
 
 const STATION_POS = new THREE.Vector3(0, 0, -140);
 const PORT_LOCAL = new THREE.Vector3(0, 0, 24);
+
+type Phase = 'repair' | 'debris' | 'approach' | 'docking' | 'wormhole';
+
+const FAULTS = [
+  { pos: new THREE.Vector3(-9, 0, -15), label: 'أصلح صمّام تسريب الأكسجين', done: 'تم إصلاح تسريب الأكسجين' },
+  { pos: new THREE.Vector3(9, 0, -31), label: 'أصلح لوحة الهوائي', done: 'تم إصلاح الهوائي' },
+  { pos: new THREE.Vector3(-9, 0, -47), label: 'أصلح المولّد', done: 'تم إصلاح المولّد' },
+];
 
 function Earth() {
   return (
@@ -104,14 +115,23 @@ function Stars({ count }: { count: number }) {
   );
 }
 
+const flatFloor = () => 0;
+
 export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onComplete: () => void }) {
-  const [phase, setPhase] = useState<'approach' | 'docking' | 'wormhole'>('approach');
+  const [phase, setPhase] = useState<Phase>('repair');
+  const [repaired, setRepaired] = useState([false, false, false]);
   const ship = useRef<ShipHandle | null>(null);
   const portWorld = useMemo(() => STATION_POS.clone().add(PORT_LOCAL), []);
   const forward = useMemo(() => new THREE.Vector3(), []);
   const inward = useMemo(() => new THREE.Vector3(0, 0, -1), []);
   const timer = useRef(0);
   const assist = useMemo(() => ({ target: portWorld, active: false }), [portWorld]);
+  const playerPos = useMemo(() => new THREE.Vector3(0, 0, -14), []);
+  const playerApi = useRef<{ position: THREE.Vector3; damage: (n: number) => void; refill: () => void } | null>(null);
+  const leakTimer = useRef(0);
+  const leakTick = useRef(0);
+  const repairedRef = useRef(repaired);
+  repairedRef.current = repaired;
 
   useEffect(() => {
     audio.setAmbientLevel(0.14);
@@ -119,12 +139,103 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
   }, []);
 
   useEffect(() => {
+    window.dispatchEvent(new CustomEvent('bh-flight', { detail: phase === 'approach' || phase === 'docking' }));
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase === 'repair') {
+      setHud({
+        objective: 'المهمة 1: أصلح أعطال محطة إنديورانس الثلاثة (0/3)',
+        hint: 'امشي جوه المحطة، اقرب من كل جهاز واضغط زر تفاعل',
+        prompt: null,
+        gravity: 0.6,
+      });
+    }
+    if (phase === 'debris') {
+      setHud({
+        objective: 'المهمة 2: اعبر ممر الشحن المفتوح لحد المركبة',
+        hint: 'الحطام بيتحرك بسرعة — تفاداه، والأكسجين بينفد في الممر المفتوح',
+        prompt: null,
+        gravity: 0.6,
+      });
+      audio.rumble();
+    }
+  }, [phase]);
+
+  useEffect(() => {
     if (phase !== 'docking') return;
     const t = setTimeout(() => setPhase('wormhole'), 2400);
     return () => clearTimeout(t);
   }, [phase]);
 
+  const onPlayerReady = useCallback((api: { position: THREE.Vector3; damage: (n: number) => void; refill: () => void }) => {
+    playerApi.current = api;
+    playerPos.copy(api.position);
+    (window as unknown as Record<string, unknown>).__bhPlayer = api.position;
+  }, [playerPos]);
+
+  const repair = (index: number) => {
+    setRepaired((prev) => {
+      if (prev[index]) return prev;
+      const next = [...prev];
+      next[index] = true;
+      const count = next.filter(Boolean).length;
+      addCredits(25);
+      audio.chime();
+      pushToast('+25', 'reward');
+      setHud({
+        objective: 'المهمة 1: أصلح أعطال محطة إنديورانس الثلاثة (' + count + '/3)',
+        hint: FAULTS[index].done,
+        prompt: null,
+      });
+      if (count === 3) {
+        setTimeout(() => setPhase('debris'), 900);
+      }
+      return next;
+    });
+  };
+
+  const interactables = useMemo<Interactable[]>(
+    () =>
+      FAULTS.filter((_, i) => !repaired[i]).map((f) => ({
+        position: f.pos,
+        label: f.label,
+        radius: 3.4,
+        onInteract: () => repair(FAULTS.indexOf(f)),
+      })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [repaired]
+  );
+
+  // Leak pressure: while the oxygen valve is broken the station keeps venting.
   useFrame((_, delta) => {
+    if (phase !== 'repair' || repairedRef.current[0]) return;
+    leakTimer.current += delta;
+    if (leakTimer.current > 12) {
+      leakTimer.current = 0;
+      leakTick.current += 1;
+      playerApi.current?.damage(5);
+      pushToast('تسريب أكسجين', 'danger');
+    }
+  });
+
+  useFrame((_, delta) => {
+    if (phase === 'debris') {
+      if (playerApi.current) playerPos.copy(playerApi.current.position);
+      if (playerPos.z < -120) {
+        setPhase('approach');
+        audio.chime();
+        addCredits(50);
+        pushToast('+50', 'reward');
+        setHud({
+          objective: 'المهمة 3: ارجع للمركبة والتحم بمحطة إنديورانس',
+          hint: 'اقترب من فتحة الالتزام بسرعة أقل من 5 م/ث وزاوية أقل من 35°',
+          prompt: null,
+          gravity: 0,
+        });
+      }
+      return;
+    }
     if (phase !== 'approach' || !ship.current) return;
     const s = ship.current;
     const distance = s.position.distanceTo(portWorld);
@@ -142,7 +253,7 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
       setHud({
         objective:
           distance > 8
-            ? 'اقترب من محطة إنديورانس — المسافة ' + distance.toFixed(0) + ' م · زاوية الالتزام ' + angleDeg + '°'
+            ? 'المهمة 3: اقترب من محطة إنديورانس — المسافة ' + distance.toFixed(0) + ' م · زاوية الالتزام ' + angleDeg + '°'
             : 'حاذِ فتحة الالتزام واضغط زر تفاعل',
         hint: 'السرعة النسبية ' + relSpeed.toFixed(1) + ' م/ث · المطلوب أقل من 5 م/ث',
         prompt: canDock ? 'التحام' : null,
@@ -184,18 +295,42 @@ export function Chapter1Scene({ quality, onComplete }: { quality: Quality; onCom
     );
   }
 
+  const onFoot = phase === 'repair' || phase === 'debris';
+
   return (
     <>
       <color attach="background" args={['#02040a']} />
       <SkyDome top="#01030a" bottom="#0a1524" radius={780} />
-      <ambientLight intensity={0.6} />
-      <hemisphereLight args={['#9fd0ff', '#0a1524', 0.5]} />
-      <directionalLight position={[120, 90, 60]} intensity={2.4} color="#fff2dd" />
-      <pointLight position={[-60, -40, -120]} intensity={1.2} color="#4fa8ff" />
       <Stars count={QUALITY[quality].stars} />
-      <Earth />
-      <Endurance />
-      <Ship onUpdate={(s) => (ship.current = s)} assist={assist} />
+      {onFoot ? (
+        <>
+          <StationInterior repaired={repaired} />
+          <DebrisSpine
+            active={phase === 'debris'}
+            playerPosition={playerPos}
+            onHit={(d) => playerApi.current?.damage(d)}
+          />
+          <Player
+            gravity={0.6}
+            vacuum={phase === 'debris'}
+            spawn={[0, 0, -14]}
+            floor={flatFloor}
+            clampXZ={clampInterior}
+            interactables={interactables}
+            onReady={onPlayerReady}
+          />
+        </>
+      ) : (
+        <>
+          <ambientLight intensity={0.6} />
+          <hemisphereLight args={['#9fd0ff', '#0a1524', 0.5]} />
+          <directionalLight position={[120, 90, 60]} intensity={2.4} color="#fff2dd" />
+          <pointLight position={[-60, -40, -120]} intensity={1.2} color="#4fa8ff" />
+          <Earth />
+          <Endurance />
+          <Ship onUpdate={(s) => (ship.current = s)} assist={assist} />
+        </>
+      )}
       <Effects quality={quality} />
     </>
   );

@@ -32,6 +32,10 @@ interface PlayerProps {
   spawn?: [number, number, number];
   interactable?: Interactable | null;
   interactables?: Interactable[];
+  /** Ground height for this scene; defaults to the planet terrain. */
+  floor?: (x: number, z: number) => number;
+  /** Keeps the walker inside a built space (station interiors). */
+  clampXZ?: (pos: THREE.Vector3, prev: THREE.Vector3) => void;
   onReady?: (api: {
     position: THREE.Vector3;
     damage: (amount: number) => void;
@@ -49,14 +53,15 @@ declare global {
 const MAX_FRAME_TIME = 0.25;
 const FIXED_STEP = 1 / 60;
 
-export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactable, interactables, onReady }: PlayerProps) {
+export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactable, interactables, floor, clampXZ, onReady }: PlayerProps) {
   const { camera, gl } = useThree();
+  const floorAt = floor ?? terrainHeight;
   const body = useRef<THREE.Group>(null);
   const astronaut = useRef<AstronautHandle>(null);
 
   const posRef = useRef<THREE.Vector3 | null>(null);
   if (!posRef.current) {
-    posRef.current = new THREE.Vector3(spawn[0], terrainHeight(spawn[0], spawn[2]), spawn[2]);
+    posRef.current = new THREE.Vector3(spawn[0], floorAt(spawn[0], spawn[2]), spawn[2]);
   }
   const pos = posRef.current;
 
@@ -70,7 +75,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
   const health = useRef(stats.current.maxHealth);
   const shake = useRef(0);
   const o2Starving = useRef(0);
-  const checkpoint = useRef(new THREE.Vector3(spawn[0], terrainHeight(spawn[0], spawn[2]), spawn[2]));
+  const checkpoint = useRef(new THREE.Vector3(spawn[0], floorAt(spawn[0], spawn[2]), spawn[2]));
   const checkpointTimer = useRef(0);
   const prevJump = useRef(false);
   const jumpHold = useRef(0);
@@ -83,6 +88,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
   const sprintingRef = useRef(false);
   const jettingRef = useRef(false);
 
+  const tmpPrev = useMemo(() => new THREE.Vector3(), []);
   const tmp = useMemo(
     () => ({
       forward: new THREE.Vector3(),
@@ -112,7 +118,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
         fuel.current = stats.current.maxFuel;
       },
       teleport: (x: number, z: number) => {
-        pos.set(x, terrainHeight(x, z) + 0.1, z);
+        pos.set(x, floorAt(x, z) + 0.1, z);
         vel.set(0, 0, 0);
         camInit.current = false;
       },
@@ -161,11 +167,18 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
     }
     prevJump.current = input.jumpHeld;
 
-    pos.x = clamp(pos.x + vel.x * dt, -88, 88);
-    pos.z = clamp(pos.z + vel.z * dt, -88, 88);
+    const prevX = pos.x;
+    const prevZ = pos.z;
+    const limit = clampXZ ? 1000 : 88;
+    pos.x = clamp(pos.x + vel.x * dt, -limit, limit);
+    pos.z = clamp(pos.z + vel.z * dt, -limit, limit);
+    if (clampXZ) {
+      const prevVec = tmpPrev.set(prevX, pos.y, prevZ);
+      clampXZ(pos, prevVec);
+    }
     pos.y += vel.y * dt;
 
-    const groundY = terrainHeight(pos.x, pos.z);
+    const groundY = floorAt(pos.x, pos.z);
     if (pos.y <= groundY) {
       pos.y = groundY;
       if (vel.y < 0) vel.y = 0;
@@ -247,6 +260,17 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       body.current.rotation.y = facing.current;
     }
 
+    (window as unknown as Record<string, unknown>).__bhCam = {
+      yaw: +camYaw.current.toFixed(2),
+      facing: +facing.current.toFixed(2),
+      moveX: +input.moveX.toFixed(2),
+      moveY: +input.moveY.toFixed(2),
+      stick: input.stickActive,
+      x: +pos.x.toFixed(1),
+      z: +pos.z.toFixed(1),
+      cam: { x: +camera.position.x.toFixed(1), y: +camera.position.y.toFixed(1), z: +camera.position.z.toFixed(1) },
+    };
+
     if (health.current <= 0) {
       health.current = stats.current.maxHealth;
       oxygen.current = stats.current.maxOxygen;
@@ -279,7 +303,8 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
     tmp.ray.set(tmp.pivot, tmp.rayDir);
     tmp.ray.far = dist + 0.8;
     const hits = tmp.ray.intersectObjects(colliders, false);
-    if (hits.length > 0) finalDist = Math.max(2.0, hits[0].distance - 0.35);
+    const minDist = clampXZ ? 1.3 : 2.0;
+    if (hits.length > 0) finalDist = Math.max(minDist, hits[0].distance - 0.35);
 
     tmp.camTarget.copy(tmp.pivot).addScaledVector(tmp.rayDir, finalDist).addScaledVector(tmp.right, 0.62);
     tmp.camTarget.y = Math.max(tmp.camTarget.y, terrainHeight(tmp.camTarget.x, tmp.camTarget.z) + 0.75);

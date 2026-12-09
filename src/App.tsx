@@ -54,6 +54,12 @@ export default function App() {
   const muted = useAppValue((s) => s.settings.muted);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [completed, setCompleted] = useState(false);
+  const [flightUi, setFlightUi] = useState(false);
+  useEffect(() => {
+    const onFlight = (e: Event) => setFlightUi(Boolean((e as CustomEvent).detail));
+    window.addEventListener('bh-flight', onFlight);
+    return () => window.removeEventListener('bh-flight', onFlight);
+  }, []);
   const overlay = useOverlay();
 
   useEffect(() => {
@@ -162,7 +168,7 @@ export default function App() {
           <div className="safe-b pointer-events-none absolute inset-0 z-20">
             <Joystick />
             <div className="absolute bottom-4 right-4">
-              <ActionButtons mode={chapter === 1 ? 'flight' : 'ground'} />
+              <ActionButtons mode={chapter === 1 && flightUi ? 'flight' : 'ground'} />
             </div>
           </div>
 
