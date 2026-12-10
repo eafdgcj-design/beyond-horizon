@@ -19,6 +19,7 @@ import { telemetry } from '../game/telemetry';
 import { addCredits, playerStats } from '../game/progression';
 import { pushToast } from '../game/toast';
 import { takeShake } from '../game/feel';
+import { cinemaRunning } from '../game/cinema';
 
 export interface Interactable {
   position: THREE.Vector3;
@@ -358,6 +359,7 @@ export function Player({
       cam.updateProjectionMatrix();
     }
 
+    if (!cinemaRunning()) {
     tmp.pivot.set(pos.x, pos.y + PLAYER.eyeHeight - 0.15, pos.z);
     const cp = Math.cos(camPitch.current);
     const sp = Math.sin(camPitch.current);
@@ -391,6 +393,7 @@ export function Player({
     }
     tmp.lookAt.copy(tmp.pivot).addScaledVector(tmp.right, 0.46).addScaledVector(tmp.forward, 1.25);
     camera.lookAt(tmp.lookAt);
+    }
 
     const pressed = consumeInteract();
     let prompt: string | null = null;

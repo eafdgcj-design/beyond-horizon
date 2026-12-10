@@ -27,6 +27,8 @@ import { FootParticles, type StepBurstHandle } from '../components/FootParticles
 import { Headlamp } from '../components/Headlamp';
 import { toggleLamp } from '../game/feel';
 import { radioSay } from '../game/radio';
+import { requestCinema } from '../game/cinema';
+import { CinematicCamera } from '../components/CinematicCamera';
 import { LANDING_RADIO } from '../world/radio';
 
 export interface SurfaceWorld {
@@ -427,6 +429,7 @@ export function SurfaceScene({
 
   useEffect(() => {
     radioSay(LANDING_RADIO[worldId] ?? []);
+    requestCinema(2.2);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId]);
 
@@ -721,6 +724,7 @@ export function SurfaceScene({
         }}
       />
       <Headlamp />
+      <CinematicCamera target={playerPos} />
       <FootParticles ref={particles} />
       {!driving && (
       <Player
