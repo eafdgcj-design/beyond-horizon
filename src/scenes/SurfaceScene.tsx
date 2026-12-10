@@ -25,6 +25,8 @@ import { consumeInteract, consumeLamp, consumeScan } from '../systems/input';
 import { FootParticles, type StepBurstHandle } from '../components/FootParticles';
 import { Headlamp } from '../components/Headlamp';
 import { toggleLamp } from '../game/feel';
+import { radioSay } from '../game/radio';
+import { LANDING_RADIO } from '../world/radio';
 
 export interface SurfaceWorld {
   id: number;
@@ -395,6 +397,11 @@ export function SurfaceScene({
       pushToast('تمام ✓', 'reward');
     }
   };
+
+  useEffect(() => {
+    radioSay(LANDING_RADIO[worldId] ?? []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [worldId]);
 
   useEffect(() => {
     const id = window.setInterval(() => saveLanding(worldId, playerPos.x, playerPos.z), 5000);

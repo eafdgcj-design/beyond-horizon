@@ -147,6 +147,27 @@ class AudioEngine {
     src.stop(now + length + 0.04);
   }
 
+  /** Radio static: a short hiss before a transmission. */
+  static(duration = 0.4) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.noise || this.muted) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 1600;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.05, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    src.start(now, Math.random() * 0.4);
+    src.stop(now + duration + 0.05);
+  }
+
   /** Suit breathing: a soft filtered rush, harder when the tank is low. */
   breath(intensity = 0.5) {
     const ctx = this.ctx;
