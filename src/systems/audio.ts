@@ -105,25 +105,109 @@ class AudioEngine {
     this.jetGain.gain.setTargetAtTime(active ? 0.32 : 0, this.ctx.currentTime, active ? 0.05 : 0.12);
   }
 
-  footstep(intensity = 1) {
+  footstep(intensity = 1, surface: 'rock' | 'water' | 'snow' | 'metal' = 'rock') {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.noise || this.muted) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 720 + Math.random() * 180;
-    filter.Q.value = 1.4;
     const gain = ctx.createGain();
     const now = ctx.currentTime;
+    // Each surface gets its own voice: water is a wet slap, snow a soft crunch,
+    // metal a short ringing tap, rock the plain boot thud.
+    let peak = 0.09;
+    let length = 0.16;
+    if (surface === 'water') {
+      filter.frequency.value = 340 + Math.random() * 90;
+      filter.Q.value = 0.8;
+      peak = 0.11;
+      length = 0.28;
+    } else if (surface === 'snow') {
+      filter.frequency.value = 1350 + Math.random() * 320;
+      filter.Q.value = 0.7;
+      peak = 0.062;
+      length = 0.13;
+    } else if (surface === 'metal') {
+      filter.frequency.value = 1750 + Math.random() * 400;
+      filter.Q.value = 2.6;
+      peak = 0.055;
+      length = 0.11;
+    } else {
+      filter.frequency.value = 720 + Math.random() * 180;
+      filter.Q.value = 1.4;
+    }
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.09 * intensity, now + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * intensity), now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + length);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(this.master);
     src.start(now, Math.random());
-    src.stop(now + 0.2);
+    src.stop(now + length + 0.04);
+  }
+
+  /** Suit breathing: a soft filtered rush, harder when the tank is low. */
+  breath(intensity = 0.5) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.noise || this.muted) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 480 + intensity * 260;
+    filter.Q.value = 0.7;
+    const gain = ctx.createGain();
+    const peak = 0.03 + intensity * 0.06;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.28);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.95);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    src.start(now, Math.random() * 0.5);
+    src.stop(now + 1);
+  }
+
+  /** Heartbeat under the breathing when oxygen runs low. */
+  heartbeat(intensity = 0.5) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || this.muted) return;
+    const now = ctx.currentTime;
+    for (const [offset, amp] of [[0, 1], [0.16, 0.62]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(62, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(38, now + offset + 0.16);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, (0.05 + intensity * 0.07) * amp), now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.22);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.24);
+    }
+  }
+
+  /** Heavy landing: a low body thump under the boot noise. */
+  thud(strength = 0.6) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || this.muted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(96, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.14 * strength), now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.32);
   }
 
   chime() {

@@ -10,6 +10,7 @@ export interface RoverHandle {
   speed: number;
 }
 
+const TRACK_LIMIT = 96;
 const MAX_FORWARD = 19;
 const MAX_REVERSE = -6;
 const ACCEL = 11;
@@ -23,11 +24,17 @@ export function Rover({
   spawn,
   floor,
   mounted,
+  gravity = 1,
+  tracks = false,
   onUpdate,
 }: {
   spawn: [number, number, number];
   floor: (x: number, z: number) => number;
   mounted: boolean;
+  /** Local gravity: lighter worlds make the suspension bounce more. */
+  gravity?: number;
+  /** Leave tyre tracks in the ground (snow worlds). */
+  tracks?: boolean;
   onUpdate: (state: RoverHandle) => void;
 }) {
   const { camera } = useThree();
@@ -47,6 +54,11 @@ export function Rover({
     []
   );
   const camPos = useMemo(() => new THREE.Vector3(), []);
+  const trackMesh = useRef<THREE.InstancedMesh>(null);
+  const trackIdx = useRef(0);
+  const lastTrack = useRef(new THREE.Vector3(1e9, 0, 0));
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const bounce = 0.028 + Math.max(0, 1.35 - gravity) * 0.1;
   const camInit = useRef(false);
   const tmp = useMemo(() => ({ fwd: new THREE.Vector3(), target: new THREE.Vector3(), look: new THREE.Vector3() }), []);
 
@@ -85,7 +97,7 @@ export function Rover({
     state.bob += Math.abs(state.speed) * dt * 2.4;
 
     if (group.current) {
-      group.current.position.set(state.pos.x, state.pos.y + Math.sin(state.bob) * 0.045, state.pos.z);
+      group.current.position.set(state.pos.x, state.pos.y + Math.sin(state.bob) * bounce, state.pos.z);
       group.current.rotation.set(0, state.heading, state.roll);
     }
     if (body.current) body.current.rotation.x = clamp(state.speed / MAX_FORWARD, -1, 1) * 0.06;
@@ -119,6 +131,45 @@ export function Rover({
       camInit.current = false;
     }
 
+    // Tyre tracks: two flat quads dropped behind the wheels while rolling.
+    if (tracks && trackMesh.current && Math.abs(state.speed) > 1.2) {
+      const gap = Math.hypot(state.pos.x - lastTrack.current.x, state.pos.z - lastTrack.current.z);
+      if (gap > 0.9) {
+        lastTrack.current.set(state.pos.x, 0, state.pos.z);
+        const rx = Math.cos(state.heading);
+        const rz = -Math.sin(state.heading);
+        for (const side of [1, -1]) {
+          const tx = state.pos.x + rx * 0.95 * side;
+          const tz = state.pos.z + rz * 0.95 * side;
+          dummy.position.set(tx, floor(tx, tz) + 0.09, tz);
+          dummy.rotation.set(-Math.PI / 2, 0, -state.heading);
+          dummy.scale.set(0.46, 0.85, 1);
+          dummy.updateMatrix();
+          trackMesh.current.setMatrixAt(trackIdx.current % TRACK_LIMIT, dummy.matrix);
+          trackIdx.current += 1;
+        }
+        trackMesh.current.count = Math.min(TRACK_LIMIT, trackIdx.current);
+        trackMesh.current.instanceMatrix.needsUpdate = true;
+        (window as unknown as Record<string, unknown>).__bhTracks = trackIdx.current;
+        (window as unknown as Record<string, unknown>).__bhTrackProbe = () => {
+          const mesh = trackMesh.current;
+          if (!mesh) return null;
+          const m = new THREE.Matrix4();
+          mesh.getMatrixAt(Math.max(0, trackIdx.current - 1), m);
+          const p = new THREE.Vector3().setFromMatrixPosition(m);
+          return {
+            count: mesh.count,
+            visible: mesh.visible,
+            x: +p.x.toFixed(2),
+            y: +p.y.toFixed(2),
+            z: +p.z.toFixed(2),
+            ground: +floor(p.x, p.z).toFixed(2),
+            parentVisible: !!mesh.parent?.visible,
+          };
+        };
+      }
+    }
+
     onUpdate({ position: state.pos, speed: state.speed });
   });
 
@@ -137,6 +188,12 @@ export function Rover({
   );
 
   return (
+    <>
+      {/* world-space: the quads must not inherit the rover's transform */}
+      <instancedMesh ref={trackMesh} args={[undefined, undefined, TRACK_LIMIT]} frustumCulled={false} count={0}>
+        <planeGeometry args={[1, 1]} />
+        <meshBasicMaterial color="#2b4351" transparent opacity={0.62} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
+      </instancedMesh>
     <group ref={group}>
       <group ref={body}>
         {/* chassis */}
@@ -174,6 +231,7 @@ export function Rover({
       {wheel(0.95, 1.35)}
       {wheel(-0.95, 1.35)}
     </group>
+    </>
   );
 }
 

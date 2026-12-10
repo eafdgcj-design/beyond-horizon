@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { input } from '../systems/input';
+import { toggleLamp, useLamp } from '../game/feel';
 
 function ActionButton(props: {
   label: string;
@@ -37,6 +38,7 @@ function ActionButton(props: {
 }
 
 export function ActionButtons({ mode = 'ground' }: { mode?: 'ground' | 'flight' }) {
+  const lamp = useLamp();
   const [sprint, setSprint] = useState(false);
   const [thrust, setThrust] = useState(false);
   const [braking, setBraking] = useState(false);
@@ -86,6 +88,7 @@ export function ActionButtons({ mode = 'ground' }: { mode?: 'ground' | 'flight' 
   return (
     <div className="pointer-events-none flex flex-col items-end gap-2.5">
       <div className="flex items-center gap-2.5">
+        <ActionButton label="كشاف" sub="L" size={56} active={lamp} onDown={() => toggleLamp()} />
         <ActionButton
           label="مسح"
           sub="F"

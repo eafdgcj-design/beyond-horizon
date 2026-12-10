@@ -18,6 +18,7 @@ import { appStore, setHud } from '../game/state';
 import { telemetry } from '../game/telemetry';
 import { addCredits, playerStats } from '../game/progression';
 import { pushToast } from '../game/toast';
+import { takeShake } from '../game/feel';
 
 export interface Interactable {
   position: THREE.Vector3;
@@ -36,6 +37,10 @@ interface PlayerProps {
   floor?: (x: number, z: number) => number;
   /** Keeps the walker inside a built space (station interiors). */
   clampXZ?: (pos: THREE.Vector3, prev: THREE.Vector3) => void;
+  /** What the boots are standing on: drives footstep sound and kicked dust. */
+  surface?: 'rock' | 'water' | 'snow' | 'metal';
+  /** Fires on every footfall so the scene can kick up particles. */
+  onStep?: (pos: THREE.Vector3, speed: number) => void;
   onReady?: (api: {
     position: THREE.Vector3;
     damage: (amount: number) => void;
@@ -57,7 +62,18 @@ declare global {
 const MAX_FRAME_TIME = 0.25;
 const FIXED_STEP = 1 / 60;
 
-export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactable, interactables, floor, clampXZ, onReady }: PlayerProps) {
+export function Player({
+  gravity,
+  vacuum = false,
+  spawn = [0, 0, 6],
+  interactable,
+  interactables,
+  floor,
+  clampXZ,
+  surface = 'rock',
+  onStep,
+  onReady,
+}: PlayerProps) {
   const { camera, gl } = useThree();
   const floorAt = floor ?? terrainHeight;
   const body = useRef<THREE.Group>(null);
@@ -87,6 +103,8 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
   const jumpHold = useRef(0);
   const facing = useRef(Math.PI);
   const stepAccum = useRef(0);
+  const onStepRef = useRef(onStep);
+  onStepRef.current = onStep;
   const camSmooth = useMemo(() => new THREE.Vector3(), []);
   const camInit = useRef(false);
   const hudTimer = useRef(0);
@@ -182,6 +200,7 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       vel.y = Math.min(vel.y + PLAYER.jetAccel * dt, 4.4);
       fuel.current = Math.max(0, fuel.current - fuelBurnPerSecond(gravity) * dt);
       telemetry.jetSeconds += dt;
+      shake.current = Math.min(0.3, shake.current + dt * 0.85);
     }
     prevJump.current = input.jumpHeld;
 
@@ -198,8 +217,13 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
 
     const groundY = floorAt(pos.x, pos.z);
     if (pos.y <= groundY) {
+      const impact = -vel.y;
       pos.y = groundY;
       if (vel.y < 0) vel.y = 0;
+      if (!grounded.current && impact > 5.5) {
+        shake.current = Math.min(0.65, shake.current + impact * 0.03);
+        audio.thud(Math.min(1, impact / 15));
+      }
       grounded.current = true;
     } else if (pos.y - groundY < 0.32 && vel.y <= 0) {
       // Snap down small drops so running downhill stays grounded.
@@ -259,9 +283,12 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
 
     if (grounded.current && horizontalSpeed > 0.6) {
       stepAccum.current += horizontalSpeed * dt;
-      if (stepAccum.current > 1.85) {
+      const stride = surface === 'water' ? 2.05 : surface === 'snow' ? 2.3 : surface === 'metal' ? 1.7 : 1.85;
+      if (stepAccum.current > stride) {
         stepAccum.current = 0;
-        audio.footstep(0.55 + 0.45 * Math.min(1, horizontalSpeed / PLAYER.runSpeed));
+        const power = 0.55 + 0.45 * Math.min(1, horizontalSpeed / PLAYER.runSpeed);
+        audio.footstep(power, surface);
+        onStepRef.current?.(pos, horizontalSpeed);
       }
     }
   };
@@ -323,9 +350,11 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
     // Portrait phones need a wider vertical lens so the character and the
     // ground ahead stay readable instead of filling the frame.
     const cam = camera as THREE.PerspectiveCamera;
-    const wantFov = cam.aspect < 1 ? 84 : 62;
-    if (Math.abs(cam.fov - wantFov) > 0.4) {
-      cam.fov = wantFov;
+    const baseFov = cam.aspect < 1 ? 84 : 62;
+    const boost = (sprintingRef.current && horizontalSpeed > 2.2 ? 6 : 0) + (jettingRef.current ? 10 : 0);
+    const wantFov = baseFov + boost;
+    if (Math.abs(cam.fov - wantFov) > 0.25) {
+      cam.fov = damp(cam.fov, wantFov, 6, Math.min(delta, 0.1));
       cam.updateProjectionMatrix();
     }
 
@@ -352,6 +381,8 @@ export function Player({ gravity, vacuum = false, spawn = [0, 0, 6], interactabl
       camSmooth.lerp(tmp.camTarget, 1 - Math.exp(-14 * Math.min(delta, 0.1)));
     }
     camera.position.copy(camSmooth);
+    const kick = takeShake();
+    if (kick > 0) shake.current = Math.min(0.75, shake.current + kick);
     if (shake.current > 0.001) {
       shake.current = Math.max(0, shake.current - Math.min(delta, 0.05) * 1.6);
       camera.position.x += (Math.random() - 0.5) * shake.current;

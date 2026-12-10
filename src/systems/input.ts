@@ -7,6 +7,7 @@ export interface InputState {
   jumpHeld: boolean;
   interactQueued: boolean;
   scanQueued: boolean;
+  lampQueued: boolean;
   stickActive: boolean;
   keyX: number;
   keyY: number;
@@ -21,6 +22,7 @@ export const input: InputState = {
   jumpHeld: false,
   interactQueued: false,
   scanQueued: false,
+  lampQueued: false,
   stickActive: false,
   keyX: 0,
   keyY: 0,
@@ -35,6 +37,7 @@ export function resetInput() {
   input.jumpHeld = false;
   input.interactQueued = false;
   input.scanQueued = false;
+  input.lampQueued = false;
   input.stickActive = false;
   input.keyX = 0;
   input.keyY = 0;
@@ -56,9 +59,18 @@ export function consumeInteract(): boolean {
   return false;
 }
 
+export function consumeLamp(): boolean {
+  if (input.lampQueued) {
+    input.lampQueued = false;
+    return true;
+  }
+  return false;
+}
+
 export function consumeScan(): boolean {
   if (input.scanQueued) {
     input.scanQueued = false;
+  input.lampQueued = false;
     return true;
   }
   return false;
@@ -97,6 +109,7 @@ export function attachKeyboard(target: Window = window) {
     keys.add(e.code);
     if (e.code === 'KeyE') input.interactQueued = true;
     if (e.code === 'KeyF') input.scanQueued = true;
+    if (e.code === 'KeyL') input.lampQueued = true;
     sync();
   });
   target.addEventListener('keyup', (e) => {

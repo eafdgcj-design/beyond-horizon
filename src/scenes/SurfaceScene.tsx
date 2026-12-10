@@ -21,7 +21,10 @@ import { MISSION_LOGS } from '../world/story';
 import { STRUCTURES } from '../world/density';
 import { openLog } from '../game/logs';
 import { fireScan } from '../game/scan';
-import { consumeInteract, consumeScan } from '../systems/input';
+import { consumeInteract, consumeLamp, consumeScan } from '../systems/input';
+import { FootParticles, type StepBurstHandle } from '../components/FootParticles';
+import { Headlamp } from '../components/Headlamp';
+import { toggleLamp } from '../game/feel';
 
 export interface SurfaceWorld {
   id: number;
@@ -299,6 +302,10 @@ export function SurfaceScene({
   const droveRef = useRef(0);
   const radarRefresh = useRef(0);
   const [pulseAt, setPulseAt] = useState(0);
+  const particles = useRef<StepBurstHandle | null>(null);
+  const surfaceKind: 'rock' | 'water' | 'snow' | 'metal' =
+    worldId === 2 ? 'water' : worldId === 3 ? 'snow' : worldId === 1 ? 'metal' : 'rock';
+  const stepColor = surfaceKind === 'water' ? '#bfe9ff' : surfaceKind === 'snow' ? '#f2fbff' : surfaceKind === 'metal' ? '#d7dee6' : '#c2b0a0';
   const scrapRef = useRef(0);
   const [driving, setDriving] = useState(false);
   const [mountKey, setMountKey] = useState(0);
@@ -487,6 +494,7 @@ export function SurfaceScene({
           : { x: shipPos.x, z: shipPos.z, kind: 'objective' as const, label: 'المركبة الأم' };
       radarSetBlips([...base, ...extra, objective, { x: shipPos.x, z: shipPos.z, kind: 'ship' as const }, { x: roverAnchor.x, z: roverAnchor.z, kind: 'rover' as const }]);
     }
+    if (consumeLamp()) toggleLamp();
     if (consumeScan()) {
       if (fireScan()) {
         setPulseAt(performance.now());
@@ -638,16 +646,22 @@ export function SurfaceScene({
         spawn={[roverPos.x, roverPos.y, roverPos.z]}
         floor={floor}
         mounted={driving}
+        gravity={world.gravity}
+        tracks={worldId === 3}
         onUpdate={(state) => {
           rover.current = state;
         }}
       />
+      <Headlamp />
+      <FootParticles ref={particles} />
       {!driving && (
       <Player
         key={mountKey}
         gravity={world.gravity}
         vacuum={world.vacuum}
         spawn={spawnAt}
+        surface={surfaceKind}
+        onStep={(p) => particles.current?.push(p.x, p.y, p.z, stepColor)}
         floor={floor}
         clampXZ={(p) => {
           const lim = world.size / 2 - 12;
@@ -660,6 +674,7 @@ export function SurfaceScene({
           (window as unknown as Record<string, unknown>).__bhTeleport = (x: number, z: number) => {
             a.position.set(x, floor(x, z) + 0.2, z);
           };
+          (window as unknown as Record<string, unknown>).__bhO2 = (n: number) => a.drainOxygen(n);
         }}
       />
       )}

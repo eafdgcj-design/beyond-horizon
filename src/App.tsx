@@ -7,6 +7,7 @@ import { DESTINATIONS, OrbitScene } from './scenes/OrbitScene';
 import { SurfaceScene } from './scenes/SurfaceScene';
 import { Minimap } from './components/Minimap';
 import { LogOverlay } from './ui/LogOverlay';
+import { VitalsOverlay } from './ui/VitalsOverlay';
 import { ShopScreen } from './ui/ShopScreen';
 import { SettingsPanel } from './ui/SettingsPanel';
 import { PauseMenu } from './ui/PauseMenu';
@@ -280,6 +281,7 @@ export default function App() {
           />
           <Minimap />
           <LogOverlay />
+          <VitalsOverlay />
           <div className="safe-b pointer-events-none absolute inset-0 z-20">
             <Joystick />
             <div className="absolute bottom-4 right-4">
