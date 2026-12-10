@@ -13,7 +13,8 @@ import { Effects } from './Effects';
 import { setHud, type Quality } from '../game/state';
 import { addCollider } from '../systems/colliders';
 import { addCredits } from '../game/progression';
-import { SURFACE_QUEST, questStep, questText, type QuestKind, type QuestState } from '../game/quest';
+import { SURFACE_QUEST, questStep, questText, setQuestWorld, type QuestKind, type QuestState } from '../game/quest';
+import { MissionProps } from '../components/MissionProps';
 import { pushToast } from '../game/toast';
 import { audio } from '../systems/audio';
 import { radarEnter, radarExit, radarMove, radarSetBlips, type RadarBlip } from '../game/radar';
@@ -298,7 +299,7 @@ export function SurfaceScene({
   } | null>(null);
   const [beaconDone, setBeaconDone] = useState(false);
   const [scrap, setScrap] = useState(0);
-  const [quest, setQuest] = useState<QuestState>({ index: 0, drove: 0, scrap: 0 });
+  const [quest, setQuest] = useState<QuestState>({ index: 0, drove: 0, scrap: 0, nodes: 0 });
   const questRef = useRef<QuestState>(quest);
   questRef.current = quest;
   const droveRef = useRef(0);
@@ -319,6 +320,23 @@ export function SurfaceScene({
   const drivingRef = useRef(false);
   const nearShip = useRef(false);
   const hudTimer = useRef(0);
+
+  const missionSpot = useMemo(() => {
+    const structs = STRUCTURES[world.id] ?? [];
+    const want = worldId === 2 ? 'hull' : 'outpost';
+    const found = structs.find((st) => st.kind === want) ?? structs[0];
+    return new THREE.Vector3(found?.x ?? 60, 0, found?.z ?? 60);
+  }, [world.id, worldId]);
+  const nodeSpots = useMemo(() => {
+    const total = worldId === 4 ? 2 : 3;
+    const out: { x: number; z: number }[] = [];
+    for (let i = 0; i < total; i += 1) {
+      const a = (i / total) * Math.PI * 2 + 0.6;
+      out.push({ x: missionSpot.x + Math.cos(a) * 9, z: missionSpot.z + Math.sin(a) * 9 });
+    }
+    return out;
+  }, [missionSpot, worldId]);
+  const [nodesLit, setNodesLit] = useState<boolean[]>([]);
 
   const beaconPos = useMemo(() => new THREE.Vector3(150, floor(150, -170), -170), [floor]);
   const shipPos = useMemo(() => new THREE.Vector3(0, floor(0, -8), -8), [floor]);
@@ -399,6 +417,15 @@ export function SurfaceScene({
   };
 
   useEffect(() => {
+    setQuestWorld(worldId);
+    const fresh: QuestState = { index: 0, drove: 0, scrap: 0, nodes: 0 };
+    questRef.current = fresh;
+    setQuest(fresh);
+    setNodesLit([]);
+    droveRef.current = 0;
+  }, [worldId]);
+
+  useEffect(() => {
     radioSay(LANDING_RADIO[worldId] ?? []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId]);
@@ -426,8 +453,8 @@ export function SurfaceScene({
     camera.far = 1600;
     camera.updateProjectionMatrix();
     setHud({
-      objective: 'انزل واستكشف: فعّل منارة المسح',
-      hint: 'اتبع الضوء البرتقالي — المسافة تظهر في الشريط',
+      objective: 'ابدأ المهمة — الشريط بيقولك الخطوة الجاية',
+      hint: 'اتبع السهم في الخريطة — المسافة تظهر في الشريط',
       prompt: null,
       gravity: world.gravity,
       sticky: true,
@@ -468,6 +495,29 @@ export function SurfaceScene({
         },
       });
     }
+    // The relays only wake up when the chain actually asks for them.
+    const stepNow = questStep(questRef.current);
+    if (stepNow?.kind === 'interact') nodeSpots.forEach((spot, i) => {
+      if (nodesLit[i]) return;
+      list.push({
+        position: new THREE.Vector3(spot.x, floor(spot.x, spot.z), spot.z),
+        label: worldId === 4 ? 'توصيل مسار الجاذبية' : worldId === 2 ? 'تشغيل المرحّل' : 'توصيل عقدة الكهرباء',
+        radius: 3.6,
+        onInteract: () => {
+          audio.chime();
+          setNodesLit((prev) => {
+            const next = [...prev];
+            next[i] = true;
+            return next;
+          });
+          const next: QuestState = { ...questRef.current, nodes: questRef.current.nodes + 1 };
+          questRef.current = next;
+          setQuest(next);
+          pushToast('وصّلت ' + next.nodes + ' ✓', 'reward');
+        },
+      });
+    });
+
     if (!beaconDone) {
       list.push({
         position: beaconPos,
@@ -483,7 +533,7 @@ export function SurfaceScene({
       });
     }
     return list;
-  }, [beaconDone, beaconPos, shipPos, scrap, onBoard, driving, roverAnchor, floor, world.id]);
+  }, [beaconDone, beaconPos, shipPos, scrap, onBoard, driving, roverAnchor, floor, world.id, nodeSpots, nodesLit, worldId]);
 
   useFrame((_, delta) => {
     if (api.current) playerPos.copy(api.current.position);
@@ -494,11 +544,14 @@ export function SurfaceScene({
       radarRefresh.current = 0;
       const base = ((window as unknown as { __bhRadarBase?: RadarBlip[] }).__bhRadarBase ?? []).slice();
       const extra: RadarBlip[] = spots.map((sp) => ({ x: sp.x, z: sp.z, kind: 'loot' as const }));
-      const objective = !beaconDone
-        ? { x: beaconPos.x, z: beaconPos.z, kind: 'objective' as const, label: 'منارة المسح' }
-        : scrap < 4
-          ? { x: beaconPos.x, z: beaconPos.z, kind: 'objective' as const, label: 'خردة' }
-          : { x: shipPos.x, z: shipPos.z, kind: 'objective' as const, label: 'المركبة الأم' };
+      // The radar arrow follows the current mission step, not a fixed beacon.
+      const stepNow = questStep(questRef.current);
+      const spotStep = stepNow?.kind === 'reachSpot' || stepNow?.kind === 'interact';
+      const objective = spotStep
+        ? { x: missionSpot.x, z: missionSpot.z, kind: 'objective' as const, label: stepNow?.text ?? 'الهدف' }
+        : stepNow?.kind === 'returnShip'
+          ? { x: shipPos.x, z: shipPos.z, kind: 'objective' as const, label: 'المركبة الأم' }
+          : { x: beaconPos.x, z: beaconPos.z, kind: 'objective' as const, label: stepNow?.text ?? 'المنارة' };
       radarSetBlips([...base, ...extra, objective, { x: shipPos.x, z: shipPos.z, kind: 'ship' as const }, { x: roverAnchor.x, z: roverAnchor.z, kind: 'rover' as const }]);
     }
     if (consumeLamp()) toggleLamp();
@@ -507,6 +560,7 @@ export function SurfaceScene({
         setPulseAt(performance.now());
         audio.chime();
         pushToast('مسح', 'reward');
+        tryAdvance('scan');
       } else {
         pushToast('الماسح لسه بيشحن', 'danger');
       }
@@ -574,11 +628,17 @@ export function SurfaceScene({
     const toBeacon = Math.round(playerPos.distanceTo(beaconPos));
     const step = questStep(questRef.current);
     const toRover = playerPos.distanceTo(roverAnchor);
+    const toSpot = playerPos.distanceTo(missionSpot);
     if (step?.kind === 'reachRover' && toRover < step.target) tryAdvance('reachRover');
     if (step?.kind === 'returnShip' && gap < 11) tryAdvance('returnShip');
+    if (step?.kind === 'reachSpot' && toSpot < step.target) tryAdvance('reachSpot');
+    if (step?.kind === 'interact' && questRef.current.nodes >= step.target) tryAdvance('interact');
     const shownStep = questStep(questRef.current);
     const objective = shownStep
-      ? questText(shownStep, questRef.current, { distance: shownStep.kind === 'reachRover' ? toRover : undefined })
+      ? questText(shownStep, questRef.current, {
+          distance:
+            shownStep.kind === 'reachRover' ? toRover : shownStep.kind === 'reachSpot' ? toSpot : undefined,
+        })
       : 'استكشف بحرية — ارجع للمركبة الأم واقلع متى شئت';
     setHud({
       objective,
@@ -615,6 +675,7 @@ export function SurfaceScene({
       <Outposts world={world} floor={floor} />
       <Lander y={shipPos.y} accent={world.accent} near={nearShip.current} />
       <Beacon position={beaconPos} done={beaconDone} />
+      <MissionProps spots={nodeSpots} lit={nodesLit} floor={floor} color={world.accent} />
       <ScanPulse targets={scanTargets} origin={playerPos} pulseAt={pulseAt} />
       <Pickups
         spots={spots}
